@@ -10,3 +10,6 @@ __pycache__/
 # local research, not for the public repo
 docs/AC6925A_QSOP24_datasheet.pdf
 docs/firmware_cleanroom_report.md
+
+# personal issue list, not tracked
+ISSUES.MD

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Amp } from '../src/app/amp';
 
 // No link at all: any command that would be sent throws "Not connected", so resolving proves nothing was sent.
@@ -69,5 +69,112 @@ describe('AUX priority leaves the phone connected', () => {
     await a.enforcePriority('test');
     expect(a.activity.some((x) => x.text.includes('Disconnected the phone'))).toBe(false);
     expect(a.activity.some((x) => x.text.startsWith('AUX priority: back to AUX'))).toBe(true);
+  });
+});
+
+describe('Mute', () => {
+  /** An amp whose link records every gain written (attr 1 value) and answers OK. */
+  const recordingAmp = () => {
+    const a = idleAmp();
+    const gains: number[] = [];
+    (a as unknown as { client: unknown }).client = {
+      request: async (_op: number, p: Uint8Array) => {
+        gains.push(p[p.length - 1]!);
+        return { status: 0, payload: new Uint8Array() };
+      },
+    };
+    a.timing = { ...a.timing, gainStepMs: 0 };
+    return { a, gains };
+  };
+  it('drops to 0 in one write and steps back up on the second press', async () => {
+    const { a, gains } = recordingAmp();
+    a.state = { volume: 3 };
+    await a.toggleMute();
+    expect(gains).toEqual([0]);
+    expect(a.muted).toBe(true);
+    await a.toggleMute();
+    expect(gains).toEqual([0, 1, 2, 3]);
+    expect(a.muted).toBe(false);
+  });
+  it('never unmutes above the gain limit', async () => {
+    const { a, gains } = recordingAmp();
+    a.state = { volume: 5 };
+    await a.toggleMute();
+    a.gainLimit = 2;
+    await a.toggleMute();
+    expect(Math.max(...gains)).toBe(2);
+  });
+  it('a new gain ends the mute', async () => {
+    const { a } = recordingAmp();
+    a.state = { volume: 4 };
+    await a.toggleMute();
+    await a.setGain(1);
+    expect(a.muted).toBe(false);
+    expect(a.unmuteGain).toBeNull();
+  });
+});
+
+describe('review fixes', () => {
+  it('reads beep with a plain send and takes the value from the push (no request timeout)', async () => {
+    const a = idleAmp();
+    const sent: number[] = [];
+    (a as unknown as { client: unknown }).client = {
+      request: async () => {
+        throw new Error('request used for a Wuzhi read');
+      },
+      send: async (op: number) => {
+        sent.push(op);
+      },
+    };
+    await expect(a.readBeep()).resolves.toBeUndefined();
+    expect(sent).toEqual([0xff]);
+    expect((a as unknown as { wuzhiWaiters: unknown[] }).wuzhiWaiters).toHaveLength(0);
+  });
+
+  it('connect does nothing while already connected or connecting', async () => {
+    const a = idleAmp();
+    await expect(a.connect()).resolves.toBeUndefined(); // no device chosen: would throw if it ran
+    a.status = 'connecting';
+    await expect(a.connect()).resolves.toBeUndefined();
+  });
+
+  it('never sends gain above the amp-reported maximum', async () => {
+    const a = idleAmp();
+    a.gainLimit = 40;
+    a.state = { reportedMax: 30 };
+    expect(a.maxGain).toBe(30);
+    a.gainLimit = 20;
+    expect(a.maxGain).toBe(20);
+    a.state = {};
+    a.gainLimit = 40;
+    expect(a.maxGain).toBe(40);
+  });
+
+  it('the restart reconnect loop honours "stay disconnected" and stays quiet', async () => {
+    const store = new Map<string, string>();
+    (globalThis as unknown as { localStorage: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    vi.useFakeTimers();
+    try {
+      const a = new Amp({ onChange: () => {}, onMessage: () => {} });
+      let tries = 0;
+      a.connect = async () => {
+        tries++;
+        throw new Error('amp still booting');
+      };
+      const loop = (a as unknown as { reconnectAfterRestart(): Promise<void> }).reconnectAfterRestart();
+      await vi.advanceTimersByTimeAsync(5000); // first try fails
+      a.disconnect(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await loop;
+      expect(tries).toBe(1);
+      expect(a.activity.some((x) => x.kind === 'error')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    }
   });
 });

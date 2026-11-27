@@ -546,7 +546,14 @@ function onReply(f: Frame) {
   try {
     if (f.opcode === Op.GetTargetInfo && f.status === 0) {
       ampState = applyTargetInfo(ampState, f.payload);
-      privateTlvs = [...privateTlvs, ...parseIdTlvs(f.payload).tlvs.filter((t) => t.type === 2 || t.type === 3)];
+      // every poll repeats the same TLVs: keep each distinct one once
+      const key = (t: IdTlv) => `${t.type}:${toHex(t.data)}`;
+      const seen = new Set(privateTlvs.map(key));
+      for (const t of parseIdTlvs(f.payload).tlvs) {
+        if ((t.type !== 2 && t.type !== 3) || seen.has(key(t))) continue;
+        privateTlvs.push(t);
+        seen.add(key(t));
+      }
     }
     if (f.opcode === Op.GetSysInfo && f.status === 0) ampState = applySysInfo(ampState, f.payload);
   } catch {

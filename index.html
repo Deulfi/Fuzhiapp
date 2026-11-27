@@ -54,7 +54,7 @@
         </section>
 
         <section class="card">
-          <div class="card-head"><h2>Gain</h2><span id="gain-val" class="big-num">–</span></div>
+          <div class="card-head"><h2>Gain</h2><button id="btn-mute" type="button" class="mute">Mute</button><span id="gain-val" class="big-num">–</span></div>
           <input id="gain" class="range" type="range" min="0" max="40" step="1" value="0" aria-label="Gain" />
           <div class="scale muted small"><span>0</span><span id="gain-max">40</span></div>
         </section>
@@ -107,8 +107,9 @@
 
         <h3>Connection</h3>
         <div class="row">
-          <button id="btn-disconnect" type="button">Disconnect app</button>
+          <button id="btn-disconnect" type="button">Disconnect and stay disconnected</button>
         </div>
+        <p class="muted small">Frees the amp for the ESP32 bridge or the vendor app (the amp allows one control connection). The app won't connect by itself again, not even after a reload, until you press Connect.</p>
 
         <h3>Activity</h3>
         <ol id="activity" class="activity"></ol>

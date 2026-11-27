@@ -4,6 +4,7 @@ For people who want to understand, extend or fork the project. If you just want 
 
 | File | What it covers |
 |---|---|
+| [FEATURES.md](FEATURES.md) | What the web app and the ESP32 bridge each do, one row per feature. Update it with every feature change |
 | [development.md](development.md) | Code layout, building, testing, deploying, safety rules, how to add support for another model |
 | [logger.md](logger.md) | The protocol logger page: what each section does and how to capture a useful log |
 | [PROTOCOL.md](PROTOCOL.md) | The Bluetooth protocol: GATT layout, frame format, authentication, commands, Wuzhi-specific frames |

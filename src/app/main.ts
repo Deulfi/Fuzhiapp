@@ -79,10 +79,14 @@ function render() {
 
   // gain
   const g = $<HTMLInputElement>('gain');
-  g.max = String(amp.gainLimit);
-  $('gain-max').textContent = String(amp.gainLimit);
+  g.max = String(amp.maxGain);
+  $('gain-max').textContent = String(amp.maxGain);
   if (!draggingGain && !amp.gainBusy && s.volume !== undefined) g.value = String(s.volume);
   $('gain-val').textContent = s.volume === undefined ? '–' : String(draggingGain ? g.value : s.volume);
+  const mute = $<HTMLButtonElement>('btn-mute');
+  mute.textContent = amp.muted ? `Unmute (${Math.min(amp.unmuteGain!, amp.maxGain)})` : 'Mute';
+  mute.classList.toggle('on', amp.muted);
+  mute.disabled = amp.status !== 'connected' || s.volume === undefined || (s.volume === 0 && !amp.muted);
 
   // eq
   const eq = s.eq;
@@ -308,9 +312,9 @@ function init() {
     if (!Number.isInteger(v) || v < 0 || v > 255) return toast('Gain limit must be a whole number from 0 to 255.', 'error');
     amp.gainLimit = settings.gainLimit = v;
     saveSettings(settings);
-    if ((amp.state.volume ?? 0) > v) void act(() => amp.setGain(v));
+    if ((amp.state.volume ?? 0) > amp.maxGain) void act(() => amp.setGain(amp.maxGain));
     render();
-    toast(`Gain limit set to ${v}`);
+    toast(amp.maxGain < v ? `Gain limit set to ${v} (the amp's own maximum is ${amp.maxGain})` : `Gain limit set to ${v}`);
   });
   $('beep-vol').addEventListener('input', () => ($('beep-val').textContent = $<HTMLInputElement>('beep-vol').value));
   $('btn-beep').addEventListener('click', () =>
@@ -327,8 +331,9 @@ function init() {
   $('btn-drop').addEventListener('click', () => act(() => amp.dropPhone()));
   $('btn-disconnect').addEventListener('click', () => {
     dlg.close();
-    amp.disconnect();
+    amp.disconnect(true);
   });
+  $('btn-mute').addEventListener('click', () => act(() => amp.toggleMute()));
 
   render();
   // Coming back from the logger (or a reload): reconnect without the chooser if the browser allows it.

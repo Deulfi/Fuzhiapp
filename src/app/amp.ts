@@ -30,6 +30,8 @@ export interface AmpEvents {
   onMessage(text: string, kind?: 'info' | 'error'): void;
 }
 
+/** How long the amp has to push the EQ it uses after an EQ write, before the app reads it back. */
+const EQ_CONFIRM_MS = 3000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SOURCE_NAMES: Record<Source, string> = { bluetooth: 'Bluetooth', aux: 'AUX', idle: 'idle (no source)', other: 'another source' };
 const sameEq = (a: Eq | undefined, b: Eq) => !!a && a.mode === b.mode && (b.mode !== 6 || a.gains.every((g, i) => g === b.gains[i]));
@@ -38,7 +40,7 @@ export class Amp {
   status: Status = 'disconnected';
   state: AmpState = {};
   deviceName = '';
-  /** Highest gain the app will send. User setting; the guard enforces it. */
+  /** Highest gain the user allows. User setting; see `maxGain` for what is actually enforced. */
   gainLimit = 40;
   /** EQ the user asked for but the amp refused (after power-on, until BT audio played; E1). */
   pendingEq: Eq | null = null;
@@ -67,12 +69,22 @@ export class Amp {
   private wuzhiWaiters: { cmd: number; resolve(d: Uint8Array): void }[] = [];
   private eqSentAt = 0;
   private eqSent: Eq | null = null;
+  private eqCheckTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
 
   /** Timing knobs (src/app/timing.ts); the logger page can tune them. */
   timing: Timing = loadTiming();
 
   constructor(private ev: AmpEvents) {}
+
+  /**
+   * Highest gain the app will send: the user's limit, never above the amp's own maximum
+   * (target info `maxVolume`, 30 on the ZK-502MT) once the amp has reported it. The guard enforces it.
+   */
+  get maxGain(): number {
+    const m = this.state.reportedMax;
+    return m ? Math.min(this.gainLimit, m) : this.gainLimit;
+  }
 
   static supported(): boolean {
     return bluetoothAvailable();
@@ -93,6 +105,7 @@ export class Amp {
 
   /** Reconnect without the chooser to the amp used last, if the browser still allows it. */
   async autoConnect(): Promise<boolean> {
+    if (stayDisconnected()) return false; // the user disconnected on purpose
     const d = await knownDevice();
     if (!d) return false;
     this.device = d;
@@ -106,6 +119,8 @@ export class Amp {
 
   /** Connect to the last chosen device again (no chooser). */
   async connect(): Promise<void> {
+    // A second connect would build a second client on the same GATT link and a second poll timer.
+    if (this.status !== 'disconnected') return;
     if (!this.device) throw new Error('no device chosen');
     if ((await bluetoothState()) === 'off') throw new Error(BLUETOOTH_OFF);
     // A device object kept from an earlier connection can go stale (seen on Android: "no longer
@@ -113,6 +128,7 @@ export class Amp {
     const fresh = await knownDevice();
     if (fresh && fresh.id === this.device.id) this.device = fresh;
     this.setStatus('connecting');
+    setStayDisconnected(false);
     this.deviceName = this.device.name ?? 'Amp';
     const t = new BleTransport(this.device, {
       onRx: () => {},
@@ -121,7 +137,7 @@ export class Amp {
       onDisconnect: () => this.handleDisconnect(),
     });
     t.guard = (bytes) => {
-      const v = checkOutgoing(bytes, this.gainLimit);
+      const v = checkOutgoing(bytes, this.maxGain);
       if (v.action === 'block') throw new Error(`blocked: ${v.reason}`);
     };
     this.transport = t;
@@ -134,6 +150,7 @@ export class Amp {
       rememberDevice(this.device);
       this.setStatus('connected');
       this.log(`Connected to ${this.deviceName}`);
+      if (this.pollTimer) clearInterval(this.pollTimer);
       this.pollTimer = setInterval(() => void this.poll(), this.timing.pollMs);
       // Nothing is sent on connect: AUX priority only reacts to changes (user request).
       this.prioritySuspended = false;
@@ -144,8 +161,21 @@ export class Amp {
     }
   }
 
-  disconnect(): void {
+  /**
+   * Disconnect. With `stay`, the app also stops connecting by itself (on page load, after a
+   * restart) until the user connects again, so the bridge or the vendor app can take the amp.
+   */
+  disconnect(stay = false): void {
+    if (stay) {
+      setStayDisconnected(true);
+      this.restarting = false;
+      this.log('Disconnected; the app will not reconnect by itself');
+    }
     this.transport?.disconnect();
+  }
+
+  get stayingDisconnected(): boolean {
+    return stayDisconnected();
   }
 
   get hasDevice(): boolean {
@@ -165,10 +195,10 @@ export class Amp {
     throw new Error(`authentication failed: ${last instanceof Error ? last.message : String(last)}`);
   }
 
-  /** Re-read everything the amp reports. */
+  /** Re-read everything the amp reports. Each read is tried twice, so one lost frame doesn't drop the connection. */
   async refresh(): Promise<void> {
-    await this.readTargetInfo();
-    const s = await this.need().request(Op.GetSysInfo, Payload.sysInfoPublicAll());
+    await retryOnce(() => this.readTargetInfo());
+    const s = await retryOnce(() => this.need().request(Op.GetSysInfo, Payload.sysInfoPublicAll()));
     this.state = applySysInfo(this.state, s.payload);
     this.changed();
   }
@@ -335,9 +365,45 @@ export class Amp {
   }
 
   // ---------- gain ----------
+  /** Gain to go back to after a mute; null when not muted. */
+  private unmuteTo: number | null = null;
+
+  get muted(): boolean {
+    return this.unmuteTo !== null && this.state.volume === 0;
+  }
+  get unmuteGain(): number | null {
+    return this.unmuteTo;
+  }
+
+  /**
+   * Mute: gain to 0 in one write (lowering needs no stepping). Pressed again: back to the
+   * old gain, stepped like any increase and never above the gain limit.
+   */
+  async toggleMute(): Promise<void> {
+    if (this.muted) {
+      const to = this.unmuteTo!;
+      this.unmuteTo = null;
+      this.log(`Unmute: gain back to ${Math.min(to, this.maxGain)}`);
+      await this.setGain(to);
+      return;
+    }
+    const from = this.state.volume;
+    if (from === undefined || from === 0) return;
+    this.unmuteTo = from;
+    if (this.gainBusy) {
+      this.gainTarget = 0; // the running loop walks down to 0
+      return;
+    }
+    await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(0))));
+    this.state = { ...this.state, volume: 0 };
+    this.log(`Muted (gain was ${from})`);
+    this.changed();
+  }
+
   /** Move gain toward `target` one step at a time. A new call while running just moves the target. */
   async setGain(target: number): Promise<void> {
-    target = Math.max(0, Math.min(Math.round(target), this.gainLimit));
+    target = Math.max(0, Math.min(Math.round(target), this.maxGain));
+    if (target !== 0) this.unmuteTo = null; // a new gain ends the mute
     if (this.gainBusy) {
       this.gainTarget = target;
       return;
@@ -373,6 +439,28 @@ export class Amp {
     this.eqSentAt = Date.now();
     const data = Uint8Array.of(mode, ...g.map((v) => v & 0xff));
     await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(4, data)));
+    this.scheduleEqCheck();
+  }
+
+  /**
+   * Fallback when the amp's EQ push is slow or missing: once the window has passed, read the
+   * EQ back and judge that instead, so a refusal is never silently missed.
+   */
+  private scheduleEqCheck(): void {
+    if (this.eqCheckTimer) clearTimeout(this.eqCheckTimer);
+    this.eqCheckTimer = setTimeout(async () => {
+      this.eqCheckTimer = null;
+      if (!this.eqSent || this.status !== 'connected') return;
+      try {
+        const s = await this.need().request(Op.GetSysInfo, Payload.sysInfoPublicAll());
+        this.state = applySysInfo(this.state, s.payload);
+      } catch {
+        this.eqSent = null; // can't tell; the next EQ write starts over
+        return;
+      }
+      if (this.state.eq) this.checkEq(this.state.eq, true);
+      this.changed();
+    }, EQ_CONFIRM_MS);
   }
 
   /** Try a refused EQ again (after BT audio has played). */
@@ -401,10 +489,28 @@ export class Amp {
   }
 
   // ---------- internals ----------
+  /**
+   * Wuzhi reads are answered with a pushed 0xFF command, not an RCSP response frame (§12.2),
+   * so the read is sent without waiting for a response; the push resolves the waiter.
+   * Resolves null if nothing arrives within `timeoutMs`.
+   */
   private async wuzhiQuery(cmd: number, timeoutMs = 1500): Promise<Uint8Array | null> {
-    const reply = new Promise<Uint8Array>((resolve) => this.wuzhiWaiters.push({ cmd, resolve }));
-    await this.need().request(Op.Custom, wuzhiRead(cmd));
-    return Promise.race([reply, sleep(timeoutMs).then(() => null)]);
+    const c = this.need();
+    let waiter!: { cmd: number; resolve(d: Uint8Array): void };
+    const reply = new Promise<Uint8Array>((resolve) => this.wuzhiWaiters.push((waiter = { cmd, resolve })));
+    const drop = () => (this.wuzhiWaiters = this.wuzhiWaiters.filter((w) => w !== waiter));
+    try {
+      await c.send(Op.Custom, wuzhiRead(cmd));
+    } catch (e) {
+      drop();
+      throw e;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((r) => (timer = setTimeout(() => r(null), timeoutMs)));
+    const got = await Promise.race([reply, timeout]);
+    clearTimeout(timer);
+    drop();
+    return got;
   }
 
   private handlePush(f: Parameters<typeof applyPush>[1]): void {
@@ -434,10 +540,12 @@ export class Amp {
   }
 
   /** The amp answers an EQ write with the EQ it actually uses. A different mode means refused (E1). */
-  private checkEq(eq: Eq): void {
+  private checkEq(eq: Eq, readBack = false): void {
     const sent = this.eqSent;
-    if (!sent || Date.now() - this.eqSentAt > 3000) return;
+    if (!sent || (!readBack && Date.now() - this.eqSentAt > EQ_CONFIRM_MS)) return;
     this.eqSent = null;
+    if (this.eqCheckTimer) clearTimeout(this.eqCheckTimer);
+    this.eqCheckTimer = null;
     if (eq.mode !== sent.mode) {
       this.pendingEq = sent;
       this.log(`The amp refused EQ ${EQ_NAMES[sent.mode]} (it stays on ${EQ_NAMES[eq.mode]})`, 'error');
@@ -462,7 +570,8 @@ export class Amp {
     const end = Date.now() + 45_000;
     await sleep(4000); // give the amp time to boot
     try {
-      while (Date.now() < end && this.status === 'disconnected') {
+      // stops when the user connects by hand or disconnects with "stay disconnected"
+      while (Date.now() < end && this.status === 'disconnected' && !stayDisconnected()) {
         try {
           await this.connect();
           this.restarting = false;
@@ -472,11 +581,11 @@ export class Amp {
           );
           return;
         } catch {
-          await sleep(3000);
+          for (let i = 0; i < 30 && !stayDisconnected(); i++) await sleep(100);
         }
       }
       this.restarting = false;
-      this.log('Could not reconnect after the restart. Press Connect.', 'error');
+      if (this.status === 'disconnected' && !stayDisconnected()) this.log('Could not reconnect after the restart. Press Connect.', 'error');
     } finally {
       this.reconnecting = false;
       this.changed();
@@ -486,6 +595,8 @@ export class Amp {
   private handleDisconnect(): void {
     if (this.recheckTimer) clearTimeout(this.recheckTimer);
     this.recheckTimer = null;
+    if (this.eqCheckTimer) clearTimeout(this.eqCheckTimer);
+    this.eqCheckTimer = null;
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = null;
     this.client?.stop();
@@ -504,5 +615,30 @@ export class Amp {
 
   private changed(): void {
     this.ev.onChange();
+  }
+}
+
+const STAY_KEY = 'wuzhi.stayDisconnected';
+function stayDisconnected(): boolean {
+  try {
+    return localStorage.getItem(STAY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function setStayDisconnected(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(STAY_KEY, '1');
+    else localStorage.removeItem(STAY_KEY);
+  } catch {
+    /* storage unavailable: lasts for this page only */
+  }
+}
+
+async function retryOnce<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch {
+    return fn();
   }
 }

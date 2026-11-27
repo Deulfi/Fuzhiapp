@@ -6,7 +6,9 @@
  * - OTA opcodes are blocked outright (risk of bricking).
  * - Raw sends must be complete, well-formed frames or an auth-shaped message, so a frame
  *   cannot be smuggled past the guard in pieces.
- * - Known read-only commands pass; everything else needs an explicit confirmation.
+ * - Known read-only commands pass; everything else gets a 'confirm' verdict. That verdict is
+ *   advisory: consumers enforce only 'block'. The app sends 'confirm' commands only from an
+ *   explicit button press (that press is the confirmation); the logger shows no dialogs by design.
  */
 import { AUTH_PASS } from './auth';
 import { FLAG_COMMAND, Op, splitExactFrames, type RawFrame } from './frame';
