@@ -39,8 +39,21 @@ let deviceMaxVolume: number | null = null;
 const effectiveCap = () => volumeCap;
 const CONN_KEY = 'rcsp-logger.connection';
 let t0 = performance.now();
-/** True while a watch poll is in flight: its TX/RX/DEC lines are not logged, only changes are. */
-let quiet = false;
+/**
+ * sn of the watch poll in flight, or null. Only that poll's own TX/RX/DEC lines are hidden (only
+ * changes are logged); anything else sent or received meanwhile is logged as usual.
+ */
+let quietSn: number | null = null;
+/** Raw bytes of the watch poll's own command or reply (GetSysInfo with its sn). */
+const isQuietBytes = (b: Uint8Array) =>
+  quietSn !== null &&
+  b.length >= 9 &&
+  b[0] === 0xfe &&
+  b[1] === 0xdc &&
+  b[2] === 0xba &&
+  b[4] === Op.GetSysInfo &&
+  (b[3]! & FLAG_COMMAND ? b[7] : b[8]) === quietSn;
+const isQuietFrame = (f: Frame) => quietSn !== null && !f.isCommand && f.opcode === Op.GetSysInfo && f.sn === quietSn;
 const lines: string[] = [];
 
 // ---------- log ----------
@@ -117,6 +130,8 @@ function setConn(state: 'disconnected' | 'connecting' | 'connected') {
   $('tile-amp').className = 'tile' + (state === 'connected' ? ' ok' : state === 'connecting' ? ' busy' : '');
   const on = state === 'connected';
   $<HTMLButtonElement>('btn-connect').disabled = state !== 'disconnected';
+  // A second connect would build a second transport + client on the same GATT link.
+  $<HTMLButtonElement>('btn-reconnect').disabled = state !== 'disconnected';
   $<HTMLButtonElement>('btn-disconnect').disabled = state === 'disconnected';
   $<HTMLButtonElement>('btn-auth').disabled = !on;
   document.querySelectorAll<HTMLButtonElement>('.needs-conn').forEach((b) => (b.disabled = !on));
@@ -187,6 +202,7 @@ function saveCap() {
 
 // ---------- connection ----------
 async function connect(known?: BluetoothDevice) {
+  if (transport) return log('INFO', 'already connected; disconnect first');
   setConn('connecting');
   try {
     const filter = $<HTMLSelectElement>('filter').value as ScanFilter;
@@ -196,8 +212,8 @@ async function connect(known?: BluetoothDevice) {
     if (!known) t0 = performance.now();
     log('INFO', `picked "${device.name ?? '(no name)'}"`, `filter=${filter}`);
     const t = new BleTransport(device, {
-      onRx: (b) => !quiet && log('RX', toHex(b), describeRaw(b)),
-      onTx: (b, chunks) => !quiet && log('TX', toHex(b), describeRaw(b) + (chunks > 1 ? `; sent in ${chunks} chunks` : '')),
+      onRx: (b) => !isQuietBytes(b) && log('RX', toHex(b), describeRaw(b)),
+      onTx: (b, chunks) => !isQuietBytes(b) && log('TX', toHex(b), describeRaw(b) + (chunks > 1 ? `; sent in ${chunks} chunks` : '')),
       onInfo: (m) => log('INFO', m),
       onDisconnect: () => {
         const since = lastGood ? ` ${Math.round(performance.now() - lastGood)} ms after the last good reply` : '';
@@ -221,7 +237,7 @@ async function connect(known?: BluetoothDevice) {
       {
         onFrame: (f, matched, rtt) => {
           if (f.isCommand) return; // pushes are logged by onPush
-          if (quiet) return onReply(f); // watch poll: only changes are logged
+          if (isQuietFrame(f)) return onReply(f); // watch poll: only changes are logged
           const how = matched ? (rtt !== undefined ? ` (${rtt} ms)` : '') : ' (unmatched)';
           log('DEC', `reply op ${hx(f.opcode)} sn ${hx(f.sn)} status ${hx(f.status!)}${how}`, describePayload(f));
           onReply(f);
@@ -529,15 +545,15 @@ function setWatch(on: boolean) {
   watchTimer = undefined;
   if (!on) return;
   watchTimer = setInterval(() => {
-    if (!client || !authed || quiet) return;
-    quiet = true;
+    if (!client || !authed || quietSn !== null) return;
+    quietSn = client.nextSn; // request() takes this sn synchronously
     client
       .request(Op.GetSysInfo, Uint8Array.of(0xff, 0x00, 0x00, 0x00, 0x44))
       .then(
         () => (lastGood = performance.now()),
         (e) => log('ERR', `watch: ${errText(e)}${lastGood ? ` (last good reply ${Math.round(performance.now() - lastGood)} ms ago)` : ''}`),
       )
-      .finally(() => (quiet = false));
+      .finally(() => (quietSn = null));
   }, 1000);
 }
 
@@ -604,10 +620,30 @@ function renderSources(mask: number | undefined) {
   }
 }
 
+/**
+ * Send a Wuzhi `AA … 55` command (opcode 0xFF) without waiting for a response frame: the amp
+ * answers these with a pushed 0xFF frame (§12.2), shown as a PUSH line. If a response frame does
+ * come, it shows as an unmatched DEC line. Returns false if the send failed.
+ */
+async function sendWuzhi(payload: Uint8Array): Promise<boolean> {
+  if (!client) {
+    log('ERR', 'not connected');
+    return false;
+  }
+  if (!authed) log('INFO', 'note: sending before authentication completed');
+  try {
+    await client.send(Op.Custom, payload);
+    return true;
+  } catch (e) {
+    log('ERR', errText(e));
+    return false;
+  }
+}
+
 async function writeTest(what: string, opcode: number, payload: Uint8Array) {
   log('NOTE', `write test: ${what}`);
-  const f = await request(opcode, payload);
-  if (!f) return;
+  const ok = opcode === Op.Custom ? await sendWuzhi(payload) : !!(await request(opcode, payload));
+  if (!ok) return;
   await new Promise((r) => setTimeout(r, 500));
   await request(Op.GetSysInfo, Payload.sysInfoPublicAll());
 }
@@ -788,6 +824,10 @@ function init() {
   renderProbes();
   mountIdentityPanel($('identity'), {
     request: async (opcode, payload) => (await request(opcode, payload))?.raw ?? null,
+    send: async (opcode, payload) => {
+      if (opcode === Op.Custom) await sendWuzhi(payload);
+      else await client?.send(opcode, payload).catch((e) => log('ERR', errText(e)));
+    },
     onPush: (cb) => {
       pushListeners.add(cb);
       return () => pushListeners.delete(cb);
@@ -850,7 +890,7 @@ function init() {
   $('btn-power-off').addEventListener('click', () => void writeTest('power off / standby (AA 01 04 55)', Op.Custom, wuzhiRead(WuzhiCmd.SleepOrOff)));
   $('btn-eq-mode').addEventListener('click', () => void setEqMode());
   document.querySelectorAll<HTMLButtonElement>('[data-wuzhi]').forEach((b) =>
-    b.addEventListener('click', () => void request(Op.Custom, wuzhiRead(parseInt(b.dataset.wuzhi!, 16)))),
+    b.addEventListener('click', () => void sendWuzhi(wuzhiRead(parseInt(b.dataset.wuzhi!, 16)))),
   );
   $('btn-beep').addEventListener('click', () => {
     const vol = Number($<HTMLInputElement>('beep-vol').value);

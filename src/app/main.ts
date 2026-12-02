@@ -226,8 +226,10 @@ function describeProfile(p: Profile): string {
 }
 
 async function applyProfile(p: Profile) {
-  if (p.source === 'aux' && amp.state.auxInserted) await amp.setSource('aux');
-  if (p.source === 'bluetooth') await amp.setSource('bluetooth', false);
+  // pickSource, like a tap on the source buttons: Bluetooth pauses AUX priority (otherwise priority
+  // switches straight back), AUX resumes it.
+  if (p.source === 'aux' && amp.state.auxInserted) await amp.pickSource('aux');
+  if (p.source === 'bluetooth') await amp.pickSource('bluetooth');
   if (p.eq) await amp.setEq(p.eq.mode, p.eq.gains);
   if (p.gain !== undefined) await amp.setGain(p.gain);
   amp.log(`Applied profile "${p.name}"`);
@@ -301,6 +303,15 @@ function init() {
 
   // settings sheet
   const dlg = $<HTMLDialogElement>('settings');
+  $('btn-settings-close').addEventListener('click', () => dlg.close());
+  // Enter in a field must not close the sheet: it applies that field (gain limit) or does nothing
+  // (renaming restarts the amp, so it needs the button).
+  dlg.querySelector('form')!.addEventListener('submit', (e) => e.preventDefault());
+  $('gain-limit').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    $('btn-gain-limit').click();
+  });
   $('btn-settings').addEventListener('click', () => {
     $<HTMLInputElement>('gain-limit').value = String(amp.gainLimit);
     $<HTMLInputElement>('bt-name').value = amp.deviceName.replace(/ APP$/, '');

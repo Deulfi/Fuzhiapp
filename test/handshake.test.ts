@@ -46,7 +46,26 @@ describe('runHandshake', () => {
     await runHandshake(fakeAmp({ challengeFirst: true }).link, { random16: rnd, log: noop });
   });
   it('rejects a wrong device response', async () => {
-    await expect(runHandshake(fakeAmp({ badResponse: true }).link, { random16: rnd, log: noop })).rejects.toThrow(HandshakeError);
+    const p = runHandshake(fakeAmp({ badResponse: true }).link, { random16: rnd, log: noop, stepTimeoutMs: 50 });
+    await expect(p).rejects.toThrow(HandshakeError);
+    await expect(p).rejects.toThrow(/mismatch/);
+  });
+  it('skips a late response to an earlier attempt and takes its own', async () => {
+    const amp = fakeAmp();
+    const write = amp.link.write.bind(amp.link);
+    let fed = false;
+    const link: Link = {
+      onData: (cb) => {
+        const un = amp.link.onData(cb);
+        // the stale reply (to some other challenge) is already waiting when this attempt starts
+        if (!fed) queueMicrotask(() => cb(authResponse(Uint8Array.from({ length: 16 }, (_, i) => 0x55 ^ i))));
+        fed = true;
+        return un;
+      },
+      write,
+    };
+    await runHandshake(link, { random16: rnd, log: noop, stepTimeoutMs: 500 });
+    expect(amp.sent.map((b) => b[0])).toEqual([0x00, 0x02, 0x01]);
   });
   it('times out if the device never challenges back', async () => {
     const p = runHandshake(fakeAmp({ silentAfterPass: true }).link, { random16: rnd, log: noop, stepTimeoutMs: 50 });

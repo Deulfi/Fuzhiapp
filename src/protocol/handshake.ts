@@ -69,11 +69,23 @@ export async function runHandshake(link: Link, opts: HandshakeOptions): Promise<
     opts.log(`auth 1: send challenge`);
     await link.write(authChallenge(rHost));
 
-    const devResp = await inbox.take(isType(AuthMsg.Response), timeout, 'device response (step 2)');
+    // A response that doesn't match may be a late answer to an earlier attempt's challenge (a
+    // retry after a timeout): skip it and keep waiting for ours until the step's deadline.
     const expected = e1(key, rHost, FIXED_ADDR);
-    const got = devResp.subarray(1);
-    if (!got.every((v, i) => v === expected[i])) {
-      throw new HandshakeError(`device response mismatch: got ${toHex(got)}, expected ${toHex(expected)}`);
+    const matches = (b: Uint8Array) => b.subarray(1).every((v, i) => v === expected[i]);
+    const deadline = Date.now() + timeout;
+    let mismatch: Uint8Array | null = null;
+    for (;;) {
+      let devResp: Uint8Array;
+      try {
+        devResp = await inbox.take(isType(AuthMsg.Response), deadline - Date.now(), 'device response (step 2)');
+      } catch (e) {
+        if (mismatch) throw new HandshakeError(`device response mismatch: got ${toHex(mismatch)}, expected ${toHex(expected)}`);
+        throw e;
+      }
+      if (matches(devResp)) break;
+      mismatch = devResp.subarray(1);
+      opts.log(`auth 2: ignoring a response that doesn't match this challenge (late reply to an earlier attempt?)`);
     }
     opts.log('auth 2: device response verified');
 

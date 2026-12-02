@@ -22,7 +22,10 @@ Marks:
 | Reconnect by itself | yes | yes | PWA: on page load, if the browser allows it (README, Browser setup). Bridge: always, with a back-off after a failed auth |
 | Reconnect after a browser restart | yes | n/a | Waits for the amp's advertisement, then retries |
 | Reconnect after a rename restart | yes | n/a | Bridge has no rename |
-| Disconnect and stay disconnected | built | built | Frees the single control connection for the other side or the vendor app. PWA: Settings, kept until Connect is pressed. Bridge: "Connect to amp" switch, kept across reboots |
+| Disconnect and stay disconnected | built | built | Frees the single control connection for the other side or the vendor app. PWA: Settings, kept until Connect is pressed. Bridge: Disconnect button (turns Auto-connect off), kept across reboots |
+| Connect on demand / auto-connect setting | yes | built | Bridge: Connect button and Auto-connect switch; with it off, Connect holds the link until it drops |
+| Show "not connected" instead of stale values | yes | built | PWA hides the controls. Bridge: numbers and sensors go unknown, Source/EQ show "Not connected", Mute and Beep show off |
+| Amp power relay and push button | n/a | built | Bridge: GPIO4 relay, GPIO5 button, disabled in Home Assistant by default. Relay off: no connecting, no BLE scanning |
 | Forget the amp | n/a | yes | PWA: the browser's site settings do this |
 | Tell when Bluetooth is off | yes | n/a | |
 
@@ -44,7 +47,8 @@ Marks:
 | Feature | PWA | Bridge | Notes |
 |---|---|---|---|
 | Gain 0-40, stepped | yes | yes | Increases go one step at a time |
-| Gain limit set by the user | yes | yes | Default 40; the ZK-502MT stops at 30 |
+| Gain limit set by the user | yes | yes | Default 40; the ZK-502MT stops at 30. PWA: also never above the amp's reported maximum |
+| Gain up / down buttons | no | built | Bridge: one step per press, for the Home Assistant app on a phone |
 | Mute / unmute | built | built | Mute: gain to 0 in one write. Unmute: back to the old gain, never above the limit; bridge: steps of 1 without pauses. A new gain ends the mute |
 
 ## Equalizer
@@ -62,7 +66,7 @@ Marks:
 |---|---|---|---|
 | Beep on/off and volume | yes | yes | |
 | Rename | yes | no | The amp restarts afterwards |
-| Pairing code | logger only | no | The amp restarts afterwards |
+| Pairing code | logger only | wanted | The amp restarts afterwards. Bridge idea: keep phones from pairing while it holds AUX; a button opens pairing |
 | Firmware and protocol version | logger only | yes | |
 
 ## Everything else

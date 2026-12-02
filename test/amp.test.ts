@@ -178,3 +178,67 @@ describe('review fixes', () => {
     }
   });
 });
+
+describe('review fixes (2026-12-02)', () => {
+  /** A client stub that records sends and requests; `onSend` can answer with a push. */
+  const stubAmp = (onSend?: (a: Amp, payload: Uint8Array) => void) => {
+    const a = idleAmp();
+    const sends: Uint8Array[] = [];
+    const requests: Uint8Array[] = [];
+    (a as unknown as { client: unknown }).client = {
+      request: async (_op: number, p: Uint8Array) => {
+        requests.push(p);
+        return { status: 0, payload: new Uint8Array() };
+      },
+      send: async (_op: number, p: Uint8Array) => {
+        sends.push(p);
+        onSend?.(a, p);
+      },
+    };
+    return { a, sends, requests };
+  };
+  /** Feed the amp a pushed 0xFF frame carrying the Wuzhi bytes `w`. */
+  const pushWuzhi = (a: Amp, w: number[]) =>
+    (a as unknown as { handlePush(f: unknown): void }).handlePush({ opcode: 0xff, isCommand: true, sn: 0, payload: Uint8Array.from(w) });
+
+  it('beep write goes out as a plain send and resolves on the amp\'s AA 02 02 80 55 ack', async () => {
+    const { a, sends, requests } = stubAmp((amp) => queueMicrotask(() => pushWuzhi(amp, [0xaa, 0x02, 0x02, 0x80, 0x55])));
+    await a.setBeep(true, 5);
+    expect(requests).toHaveLength(0);
+    expect(Array.from(sends[0]!)).toEqual([0xaa, 0x03, 0x02, 0x01, 0x05, 0x55]);
+    expect(a.state.beep).toEqual({ on: true, volume: 5 });
+    expect(a.activity.some((x) => x.kind === 'error')).toBe(false);
+  });
+
+  it('rename sends without waiting and is already marked restarting when the link drops', async () => {
+    let restartingAtSend: boolean | undefined;
+    const { a, requests } = stubAmp((amp) => (restartingAtSend = amp.restarting));
+    await a.rename('MyAmp');
+    expect(requests).toHaveLength(0);
+    expect(restartingAtSend).toBe(true);
+    expect(a.restarting).toBe(true);
+  });
+
+  it('rename with a bad name changes nothing', async () => {
+    const { a, sends } = stubAmp();
+    await expect(a.rename('')).rejects.toThrow(RangeError);
+    expect(sends).toHaveLength(0);
+    expect(a.restarting).toBe(false);
+  });
+
+  it('mute during a gain ramp drops to 0 in one write and unmutes to where the ramp was going', async () => {
+    const { a, requests } = stubAmp();
+    a.timing = { ...a.timing, gainStepMs: 0 };
+    a.state = { volume: 10 };
+    const gains = () => requests.map((p) => p[p.length - 1]);
+    const ramp = a.setGain(20);
+    await new Promise((r) => setTimeout(r, 0)); // let it take a step or two
+    await a.toggleMute();
+    await ramp;
+    const g = gains();
+    expect(g.at(-1)).toBe(0);
+    expect(g[g.length - 2]).toBeGreaterThan(10); // the step before was still on the way up: no walk down
+    expect(a.muted).toBe(true);
+    expect(a.unmuteGain).toBe(20);
+  });
+});

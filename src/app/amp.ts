@@ -58,8 +58,14 @@ export class Amp {
   private priorityTries: number[] = [];
   private priorityRunning = false;
   private priorityGaveUp = false;
-  /** True while dropPhone runs: it passes through Bluetooth on purpose, priority must not interfere. */
-  private dropping = false;
+  /**
+   * Holds while a phone disconnect is in progress (dropPhone, or setSource's drop window): the amp
+   * passes through Bluetooth on purpose, so priority must not interfere. A count, so one holder's
+   * end can't release another's.
+   */
+  private dropHolds = 0;
+  /** True while dropPhone runs (a second press is ignored). */
+  private dropRunning = false;
   private recheckTimer: ReturnType<typeof setTimeout> | null = null;
 
   private device: BluetoothDevice | null = null;
@@ -237,11 +243,11 @@ export class Amp {
       if (dropPhone && this.state.source === 'bluetooth') {
         await this.readTargetInfo(); // a2dp is polled; make sure it's current
         if (this.state.a2dp) {
-          this.dropping = true;
+          this.dropHolds++;
           try {
             await c.request(Op.DisconnectClassic, new Uint8Array());
           } finally {
-            setTimeout(() => (this.dropping = false), this.timing.dropWaitMs);
+            setTimeout(() => this.dropHolds--, this.timing.dropWaitMs);
           }
           this.log('Disconnected the phone; the amp moves to AUX by itself');
           if (await this.waitForSource('aux', this.timing.dropWaitMs)) return;
@@ -262,12 +268,14 @@ export class Amp {
    * Bluetooth first; afterwards the amp returns to AUX by itself if a cable is in.
    */
   async dropPhone(): Promise<void> {
-    if (this.dropping) return;
-    this.dropping = true;
+    if (this.dropRunning) return;
+    this.dropRunning = true;
+    this.dropHolds++;
     try {
       await this.dropPhoneNow();
     } finally {
-      this.dropping = false;
+      this.dropHolds--;
+      this.dropRunning = false;
     }
     void this.enforcePriority('after disconnecting the phone');
   }
@@ -324,7 +332,7 @@ export class Amp {
    * `timing.priorityDelayMs` (default 0) waits before the first try.
    */
   async enforcePriority(why: string, delayed = false): Promise<void> {
-    if (!this.auxPriority || this.prioritySuspended || this.priorityRunning || this.dropping) return;
+    if (!this.auxPriority || this.prioritySuspended || this.priorityRunning || this.dropHolds > 0) return;
     if (!wantsAux(this.state)) return;
     const now = Date.now();
     this.priorityTries = this.priorityTries.filter((t) => now - t < 60_000);
@@ -389,11 +397,15 @@ export class Amp {
     }
     const from = this.state.volume;
     if (from === undefined || from === 0) return;
-    this.unmuteTo = from;
     if (this.gainBusy) {
-      this.gainTarget = 0; // the running loop walks down to 0
+      if (this.gainTarget === 0) return; // already muting
+      // Mid-ramp: unmute goes to where the ramp was heading; the running loop sends 0 next, in one write.
+      this.unmuteTo = this.gainTarget || from;
+      this.gainTarget = 0;
+      this.log(`Muted (gain was ${this.unmuteTo})`);
       return;
     }
+    this.unmuteTo = from;
     await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(0))));
     this.state = { ...this.state, volume: 0 };
     this.log(`Muted (gain was ${from})`);
@@ -414,7 +426,8 @@ export class Amp {
     this.gainBusy = true;
     try {
       while (this.gainTarget !== null && this.state.volume !== this.gainTarget) {
-        const next = gainSteps(this.state.volume!, this.gainTarget)[0]!;
+        // Mute (target 0) drops in one write; everything else moves one step.
+        const next = this.gainTarget === 0 ? 0 : gainSteps(this.state.volume!, this.gainTarget)[0]!;
         await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(next))));
         this.state = { ...this.state, volume: next };
         this.changed();
@@ -470,37 +483,55 @@ export class Amp {
 
   // ---------- device settings (§12.2) ----------
   async readBeep(): Promise<void> {
-    await this.wuzhiQuery(WuzhiCmd.BeepRead);
+    await this.wuzhiSend(wuzhiRead(WuzhiCmd.BeepRead), WuzhiCmd.BeepRead);
   }
 
+  /** The amp acknowledges a beep write with a pushed `AA 02 02 80 55` (A1), not a response frame. */
   async setBeep(on: boolean, volume: number): Promise<void> {
     if (volume > this.gainLimit) throw new Error(`Beep volume is above your gain limit (${this.gainLimit}).`);
-    await this.need().request(Op.Custom, beepSet(on, volume));
+    const ack = await this.wuzhiSend(beepSet(on, volume), WuzhiCmd.BeepSet);
     this.state = { ...this.state, beep: { on, volume } };
-    this.log(`Beep ${on ? `on, volume ${volume}` : 'off'}`);
+    if (ack) {
+      this.log(`Beep ${on ? `on, volume ${volume}` : 'off'}`);
+    } else {
+      this.log('The amp did not confirm the beep change; reading it back', 'error');
+      await this.readBeep(); // the push (if any) puts the amp's real value in state
+    }
+    this.changed();
   }
 
-  /** The amp restarts by itself after a rename; the link drops (A7). */
+  /**
+   * The amp restarts by itself after a rename; the link drops (A7). No reply is known (§12.2),
+   * so the frame goes out without waiting, and `restarting` is set first: the link may drop
+   * before anything else happens.
+   */
   async rename(name: string): Promise<void> {
-    await this.need().request(Op.Custom, btNameFrame(name));
+    const frame = btNameFrame(name); // validates before anything changes
+    const c = this.need();
+    this.restarting = true; // handleDisconnect starts reconnecting when the link drops
+    try {
+      await c.send(Op.Custom, frame);
+    } catch (e) {
+      this.restarting = false;
+      throw e;
+    }
     this.log(`Renamed to "${name}"; the amp restarts now`);
-    this.restarting = true; // the link drops in a few seconds; handleDisconnect starts reconnecting
     this.changed();
   }
 
   // ---------- internals ----------
   /**
-   * Wuzhi reads are answered with a pushed 0xFF command, not an RCSP response frame (§12.2),
-   * so the read is sent without waiting for a response; the push resolves the waiter.
+   * Wuzhi commands are answered with a pushed 0xFF command, not an RCSP response frame (§12.2),
+   * so `frame` is sent without waiting for a response; a push with `replyCmd` resolves the waiter.
    * Resolves null if nothing arrives within `timeoutMs`.
    */
-  private async wuzhiQuery(cmd: number, timeoutMs = 1500): Promise<Uint8Array | null> {
+  private async wuzhiSend(frame: Uint8Array, replyCmd: number, timeoutMs = 1500): Promise<Uint8Array | null> {
     const c = this.need();
     let waiter!: { cmd: number; resolve(d: Uint8Array): void };
-    const reply = new Promise<Uint8Array>((resolve) => this.wuzhiWaiters.push((waiter = { cmd, resolve })));
+    const reply = new Promise<Uint8Array>((resolve) => this.wuzhiWaiters.push((waiter = { cmd: replyCmd, resolve })));
     const drop = () => (this.wuzhiWaiters = this.wuzhiWaiters.filter((w) => w !== waiter));
     try {
-      await c.send(Op.Custom, wuzhiRead(cmd));
+      await c.send(Op.Custom, frame);
     } catch (e) {
       drop();
       throw e;

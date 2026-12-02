@@ -20,6 +20,8 @@ import {
 export interface IdentityIo {
   /** Send a command and resolve with the whole raw response frame (FE DC BA … EF), or null on failure/timeout. */
   request(opcode: number, payload: Uint8Array): Promise<Uint8Array | null>;
+  /** Send a command without waiting for a response frame (for commands answered by a push). Never throws. */
+  send(opcode: number, payload: Uint8Array): Promise<void>;
   /** Subscribe to device pushes: opcode and payload (after sn). Returns an unsubscribe function. */
   onPush(cb: (opcode: number, payload: Uint8Array) => void): () => void;
 }
@@ -88,20 +90,22 @@ async function collect(io: IdentityIo): Promise<IdentityReport> {
     r.tlvError = 'response frame not in the expected layout';
   }
 
-  // The model reply comes as a pushed 0xFF frame whose payload is `AA len 01 … 55`.
+  // The model reply comes as a pushed 0xFF frame whose payload is `AA len 01 … 55`, not as a
+  // response frame, so the query is sent without waiting for one.
   const reply = new Promise<Uint8Array | null>((resolve) => {
+    const timer = setTimeout(() => {
+      stop();
+      resolve(null);
+    }, 2500);
     const stop = io.onPush((opcode, p) => {
       if (opcode === OP_CUSTOM && p[0] === 0xaa && p[2] === 0x01) {
+        clearTimeout(timer);
         stop();
         resolve(p.slice());
       }
     });
-    setTimeout(() => {
-      stop();
-      resolve(null);
-    }, 2500);
   });
-  await io.request(OP_CUSTOM, MODEL_QUERY);
+  await io.send(OP_CUSTOM, MODEL_QUERY);
   r.modelFrame = await reply;
   r.model = r.modelFrame ? parseModelFrame(r.modelFrame) : null;
   return r;
