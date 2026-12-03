@@ -19,7 +19,7 @@ Marks:
 |---|---|---|---|
 | Find the amp | yes | yes | PWA: browser chooser, filtered by name. Bridge: by Bluetooth name, no setup |
 | 5-step authentication | yes | yes | Same fixed key on every unit (DEVICE_ID_AND_FIRMWARE.md §6) |
-| Reconnect by itself | yes | yes | PWA: on page load, if the browser allows it (README, Browser setup). Bridge: always, with a back-off after a failed auth |
+| Reconnect by itself | yes | yes | PWA: on page load, if the browser allows it (README, Q & A). Bridge: always, with a back-off after a failed auth |
 | Reconnect after a browser restart | yes | n/a | Waits for the amp's advertisement, then retries |
 | Reconnect after a rename restart | yes | n/a | Bridge has no rename |
 | Disconnect and stay disconnected | built | yes | Frees the single control connection for the other side or the vendor app. PWA: Settings, kept until Connect is pressed. Bridge: Disconnect button (turns Auto-connect off), kept across reboots |
@@ -38,7 +38,7 @@ Marks:
 | AUX priority | yes | yes | Switch only; the phone stays connected. PWA only while open, reacts to changes only. Bridge also acts on connect (the amp starts on Bluetooth after power-on), and a Bluetooth pick stays paused across reconnects |
 | AUX priority timing settings | yes | no | PWA: logger, Timing section. Bridge: fixed at the PWA defaults (2 s gap, 2.5 s re-check, 6 per minute) |
 | Disconnect phone audio | yes | yes | Opcode 06; only works while the amp is on Bluetooth |
-| Option: disconnect the phone when switching to AUX | yes | no | Applies only to the user's own switch, never to AUX priority. Bridge: press Disconnect phone audio, or a Home Assistant automation |
+| Option: disconnect Bluetooth device when switching to AUX | yes | no | Applies only to the user's own switch, never to AUX priority. Bridge: press Disconnect phone audio, or a Home Assistant automation |
 | Phone audio connected (status) | yes | yes | The amp doesn't say which device |
 | AUX cable plugged in (status) | yes | yes | SysInfo attribute 2, byte 0 bit 4 |
 

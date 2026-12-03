@@ -8,6 +8,8 @@ Works in Chrome and Edge on Android, Windows, macOS, Linux and ChromeOS. It does
 
 ## What it does
 
+<img src="docs/screenshot-dark.png" alt="The app in dark mode: source, gain and equalizer" width="280" align="right">
+
 - **Source:** switch between Bluetooth and AUX. AUX is greyed out when no cable is plugged in.
 - **Gain:** the amp's volume, 0–30 on the ZK-502MT. It changes in small steps, never in one jump.
 - **Equalizer:** the six presets (Normal, Rock, Pop, Classical, Jazz, Country) and your own 10-band curve.
@@ -27,53 +29,6 @@ You can install it like an app from the browser menu ("Install app" or "Add to H
 
 Connecting the app is separate from pairing your phone for music. The app uses its own Bluetooth connection, so your phone can play music to the amp while the app is connected, and the app can run on a different device than the one playing.(one connection is for sound and the other is like a remote)
 
-## Browser setup
-
-Chrome and Edge work without changes. A few things help or are needed in some cases:
-
-| To get this | Do this |
-|---|---|
-| The amp shows up when you press Connect (Android) | Allow the browser the "Nearby devices" permission |
-| The Connect button opens the device list (Brave) | Enable `brave://flags/#brave-web-bluetooth-api` |
-| The app reconnects by itself when opened | Enable `chrome://flags/#enable-web-bluetooth-new-permissions-backend` |
-
-The details:
-
-**Nearby devices permission (Android).** The browser needs it to search for the amp. Android asks the first time you press Connect. If you declined, allow it in Android's settings under Apps → your browser → Permissions.
-
-**Brave** has Web Bluetooth switched off by default, so the Connect button does nothing. Open `brave://flags`, search for "Web Bluetooth" (`#brave-web-bluetooth-api`), set it to Enabled and restart Brave.
-
-**Remembering the amp.** By default the browser forgets the amp when it closes, so you pick it from the list again each time. In Chrome you can turn on `chrome://flags/#enable-web-bluetooth-new-permissions-backend`; the app then reconnects by itself when you open it. It can take a few seconds after a browser restart, while the browser waits to see the amp again.
-
-Changing flags and permissions in the browser you use every day isn't for everyone. If you'd rather keep that browser as it is, a second browser used only for this app works well, and it can sit on the home screen like any other app once installed.
-
-## Things that may look odd
-
-Most of these are how the amp's firmware behaves. The app works around them where it can.
-
-
-**Switching to AUX leaves your phone connected.** The phone still shows the amp as its speaker and may look like it's playing, but nothing comes out. Turn on "Disconnect the phone when switching to AUX" if you'd rather have the phone let go. Afterwards the phone doesn't reconnect by itself; tap the amp in the phone's Bluetooth settings when you want it back.
-
-**Disconnecting the phone from AUX briefly switches to Bluetooth.** The amp only accepts "disconnect" while it's on Bluetooth, so the app switches over, disconnects, and the amp falls back to AUX by itself. You may hear a short gap.
-
-**AUX priority and the phone.** When a phone connects, the amp switches to Bluetooth. With AUX priority on, the app switches back after a moment and leaves the phone connected. Pressing Bluetooth in the app pauses AUX priority until you press AUX again.
-
-**The gain slider goes to 40, but the ZK-502MT stops at 30.** Higher values are accepted and do nothing. The slider is longer for other models that may go higher. You can set a lower limit in the settings.
-
-**Renaming the amp restarts it.** Afterwards, remove the old name from your phone's or computer's Bluetooth list and pair the new one. The same happens when the pairing code is changed.
-
-**Changing the beep plays a test sound** and briefly interrupts the music.
-
-**The app can't tell which device is connected for audio**, only whether one is. The amp doesn't report it.
-
-**The amp starts on Bluetooth after every power-on**, even with an AUX cable plugged in. It doesn't remember AUX. The usual fix is to unplug and replug the cable, or press AUX in the app. The app can't change this permanently: AUX priority only works while the app is open and connected. The [ESP32 bridge](#always-on-the-esp32-bridge-for-home-assistant) keeps it working all the time.
-
-**The equalizer only affects Bluetooth audio.** On AUX it changes nothing you can hear.
-
-**After power-on, the EQ is locked to Normal** until the amp has played something over Bluetooth once. Until then the amp quietly ignores EQ changes, and the app says so and offers "Try again". The EQ also resets to Normal on every power-on.
-
-**Not available on the ZK-502MT:** lights, bass and treble (the knobs on the board are analog), the DSP screen, USB and SD playback, and firmware updates.
-
 ## Always on: the ESP32 bridge for Home Assistant
 
 The app only controls the amp while it's open. For a fixed setup there is a second way: a small ESP32-C3 board (a "Super Mini", a few euros) that stays connected to the amp all the time and makes it available to Home Assistant over Wi-Fi. It runs ESPHome.
@@ -88,6 +43,53 @@ The amp allows only one control connection. While the bridge is connected, this 
 **Get it:** download a ready-made firmware file from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest) and flash it from the browser at https://web.esphome.io. No ESPHome install, nothing to configure: Wi-Fi is set up after flashing and the amp is found by name. There are two files: `wuzhi-amp-lean-factory.bin` for Home Assistant only, and `wuzhi-amp-web-factory.bin` with the control page.
 
 Step-by-step guides, building it yourself with ESPHome, and how the bridge works are on the [`esphome-bridge` branch](https://github.com/Deulfi/Fuzhiapp/tree/esphome-bridge).
+
+## Q & A
+
+**Why doesn't the amp show up when I press Connect (Android)?**\
+The browser needs the "Nearby devices" permission. Android asks the first time; if you declined, allow it under Apps → your browser → Permissions.
+
+**Why does the Connect button do nothing in Brave?**\
+Brave turns Web Bluetooth off by default. Enable `brave://flags/#brave-web-bluetooth-api` and restart Brave.
+
+**Why do I have to pick the amp from the list every time?**\
+The browser forgets it when it closes. In Chrome, enable `chrome://flags/#enable-web-bluetooth-new-permissions-backend` and the app reconnects by itself when opened. After a browser restart this can take a few seconds.
+
+**I'd rather not change flags in my everyday browser.**\
+Use a second browser just for this app. Once installed, it sits on the home screen like any other app.
+
+**Why does my phone still show the amp as connected after switching to AUX?**\
+The amp keeps the phone connected, but no sound comes through. Turn on "Disconnect Bluetooth device when switching to AUX" to let it go. To get it back, tap the amp in the phone's Bluetooth settings.
+
+**Why does disconnecting the phone on AUX briefly switch to Bluetooth?**\
+The amp only accepts "disconnect" on Bluetooth. The app switches over, disconnects, and the amp falls back to AUX by itself. You may hear a short gap.
+
+**What does AUX priority do when a phone connects?**\
+The amp switches to Bluetooth; the app switches back after a moment and leaves the phone connected. Pressing Bluetooth in the app pauses AUX priority until you press AUX again.
+
+**Why does the gain slider go to 40 when the ZK-502MT stops at 30?**\
+Higher values are accepted but do nothing; the longer range is for other models. You can set a lower limit in the settings.
+
+**Why did the amp restart after renaming it?**\
+The firmware restarts to apply a new name or pairing code. Remove the old entry from your phone's or computer's Bluetooth list and pair again.
+
+**Why does changing the beep play a sound?**\
+It's a test sound, and it briefly interrupts the music.
+
+**Can the app show which device is connected for audio?**\
+No, only whether one is. The amp doesn't report which.
+
+**Why does the amp start on Bluetooth with the AUX cable plugged in?**\
+It doesn't remember AUX after power-on. Replug the cable or press AUX in the app. AUX priority only helps while the app is open and connected; the [ESP32 bridge](#always-on-the-esp32-bridge-for-home-assistant) keeps it working all the time.
+
+**Why does the equalizer do nothing on AUX?**\
+It only affects Bluetooth audio.
+
+**Why are my EQ changes ignored after power-on?**\
+The EQ is locked to Normal until the amp has played something over Bluetooth once. The app tells you and offers "Try again". The EQ also resets to Normal on every power-on.
+
+**What doesn't work on the ZK-502MT?**\
+Lights, bass and treble (the knobs on the board are analog), the DSP screen, USB and SD playback, and firmware updates.
 
 ## Other models
 
