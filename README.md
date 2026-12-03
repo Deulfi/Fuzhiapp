@@ -31,16 +31,16 @@ Connecting the app is separate from pairing your phone for music. The app uses i
 
 ## Always on: the ESP32 bridge for Home Assistant
 
-The app only controls the amp while it's open. For a fixed setup there is a second way: a small ESP32-C3 board (a "Super Mini", a few euros) that stays connected to the amp all the time and makes it available to Home Assistant over Wi-Fi. It runs ESPHome.
+The app only controls the amp while it's open. For a fixed setup there is a second way: a small ESP32 board (an "ESP32-C3 Super Mini" costs only a few euros) that stays connected to the amp all the time and makes it available to Home Assistant over Wi-Fi. It runs ESPHome.
 
 - **The same controls:** gain, source, EQ presets and the 10 bands, beep, disconnecting the phone's audio, AUX cable and Bluetooth audio state.
 - **AUX priority all the time,** not only while the app is open.
 - **Home Assistant automations,** dashboards and voice control. Without Home Assistant, the "web" firmware serves a control page on the board itself.
 - **The same safety rules as the app:** gain capped and changed in small steps, nothing sent on connect. One exception: with AUX priority on and a cable in, the bridge switches the amp back to AUX when it connects, because the amp starts on Bluetooth after every power-on.
 
-The amp allows only one control connection. While the bridge is connected, this app and the vendor app can't connect; power the board off to use them.
+The amp allows only one control connection. While the bridge is connected, this app and the vendor app can't connect; press the bridge's Disconnect button or power the board off to use them.
 
-**Get it:** download a ready-made firmware file from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest) and flash it from the browser at https://web.esphome.io. No ESPHome install, nothing to configure: Wi-Fi is set up after flashing and the amp is found by name. There are two files: `wuzhi-amp-lean-factory.bin` for Home Assistant only, and `wuzhi-amp-web-factory.bin` with the control page.
+**Get it:** download a ready-made firmware file (for ESP32-C3 boards) from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest) and flash it from the browser at https://web.esphome.io. No ESPHome install, nothing to configure: Wi-Fi is set up after flashing and the amp is found by name. There are two files: `wuzhi-amp-lean-factory.bin` for Home Assistant only, and `wuzhi-amp-web-factory.bin` with the control page.
 
 Step-by-step guides, building it yourself with ESPHome, and how the bridge works are on the [`esphome-bridge` branch](https://github.com/Deulfi/Fuzhiapp/tree/esphome-bridge).
 
@@ -61,8 +61,8 @@ Use a second browser just for this app. Once installed, it sits on the home scre
 **Why does my phone still show the amp as connected after switching to AUX?**\
 The amp keeps the phone connected, but no sound comes through. Turn on "Disconnect Bluetooth device when switching to AUX" to let it go. To get it back, tap the amp in the phone's Bluetooth settings.
 
-**Why does disconnecting the phone on AUX briefly switch to Bluetooth?**\
-The amp only accepts "disconnect" on Bluetooth. The app switches over, disconnects, and the amp falls back to AUX by itself. You may hear a short gap.
+**Why does disconnecting the Bluetooth device on AUX briefly switch to Bluetooth?**\
+The amp only disconnects a Bluetooth device while it's on Bluetooth. The app switches over, disconnects, and the amp falls back to AUX by itself. You may hear a short gap.
 
 **What does AUX priority do when a phone connects?**\
 The amp switches to Bluetooth; the app switches back after a moment and leaves the phone connected. Pressing Bluetooth in the app pauses AUX priority until you press AUX again.
@@ -74,7 +74,7 @@ Higher values are accepted but do nothing; the longer range is for other models.
 The firmware restarts to apply a new name or pairing code. Remove the old entry from your phone's or computer's Bluetooth list and pair again.
 
 **Why does changing the beep play a sound?**\
-It's a test sound, and it briefly interrupts the music.
+The beep is the amp's startup and Bluetooth connect/disconnect sounds. Changing it plays one as a test, which briefly interrupts the music.
 
 **Can the app show which device is connected for audio?**\
 No, only whether one is. The amp doesn't report which.
