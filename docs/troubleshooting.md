@@ -23,11 +23,11 @@ Logs: in the Device Builder, the device's Logs button; on the command line, `esp
 
 | Log / symptom | What to try |
 |---|---|
-| No `Found amp` line | Close the PWA and vendor app (the amp only advertises while free). Move the board closer. Check that the amp's Bluetooth name starts with `name_prefix`. |
+| No `Found amp` line | Close the web app and vendor app (the amp only advertises while free). Move the board closer. Check that the amp's Bluetooth name starts with `name_prefix`. |
 | `Service AE00 with AE01/AE02 not found` | The adopted device isn't the amp. Press Forget amp, or set `name_prefix` or `mac_address`. |
-| `auth: timeout waiting for step 2`, then `next connection attempt in 30 s` | Something else may hold the amp's control connection: close the PWA and vendor app. If no device can connect at all, the amp's control channel is stuck: switch the amp off and on. |
+| `auth: timeout waiting for step 2`, then `next connection attempt in 30 s` | Something else may hold the amp's control connection: close the web app and vendor app. If no device can connect at all, the amp's control channel is stuck: switch the amp off and on. |
 | `device response mismatch` | Not expected on a ZK-502MT. Please open an issue with the log, address blanked. |
-| Phone app or PWA can't find the amp | Expected while the bridge is connected. Power the board off to use them. |
+| Phone app or web app can't find the amp | Expected while the bridge is connected. Press its Disconnect button or power the board off. |
 | Amp connected goes off and on | Weak BLE link. Move the board closer, away from the Wi-Fi router. |
 
 ## Controls

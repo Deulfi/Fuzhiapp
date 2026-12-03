@@ -1,70 +1,36 @@
 # Wuzhi Amp Bridge (ESP32 + ESPHome)
 
-An ESP32-C3 Super Mini running ESPHome that holds the Bluetooth LE control connection of a Wuzhi ZK-502MT amp and makes the amp available to Home Assistant over Wi-Fi. Optionally it also serves a small control page of its own.
+A small ESP32 board running ESPHome that stays connected to a Wuzhi ZK-502MT amp over Bluetooth LE and makes it available to Home Assistant over Wi-Fi. It can also serve a control page of its own. Tested on an ESP32-C3 Super Mini, which costs only a few euros.
 
-This branch (`esphome-bridge`) contains only the bridge. The web app (PWA), the protocol documentation and the protocol logger live on [`main`](https://github.com/Deulfi/Fuzhiapp). The bridge is a C++ port of the PWA's protocol code and follows the same safety rules.
-
-Clean-room: written from the project's own protocol notes and tests on the user's amp. No vendor code or assets. MIT licence.
+This branch holds only the bridge. The web app, the protocol docs and the protocol logger are on [`main`](https://github.com/Deulfi/Fuzhiapp). The bridge is a C++ port of the web app's protocol code and follows the same safety rules. Clean-room (written from the project's own notes and tests, no vendor code), MIT licence.
 
 ## What it does
 
-- Finds the amp by its Bluetooth name, connects, and runs the amp's 5-step authentication.
-- Shows and controls in Home Assistant:
+- **Controls:** gain (capped, changed in steps of 1) with up/down buttons and mute, source (Bluetooth/AUX), EQ preset and the 10 User EQ bands, beep (the amp's startup and connect/disconnect sounds) and its volume, disconnecting the phone's audio.
+- **AUX priority:** goes back to AUX when the amp leaves it while a cable is in, also right after connecting.
+- **Status:** AUX cable, Bluetooth audio, amp connected, amp firmware and protocol version.
+- **Connection:** connect, disconnect, auto-connect, forget amp.
+- **Amp power (optional hardware):** a relay that powers the amp and a push button or touch module that toggles it.
 
-| Entity | Type | What |
-|---|---|---|
-| Gain | number | the amp's digital level, capped, changed in steps of 1 |
-| Gain up, Gain down | button | one step of gain, easier than the slider on a phone |
-| Source | select | Bluetooth / AUX (Idle shown only), live from the amp; "Not connected" without a link |
-| EQ | select | Normal, Rock, Pop, Classical, Jazz, Country, User; "Not connected" without a link |
-| EQ 31 Hz .. EQ 16 kHz | number | the User EQ curve, -12..+12 dB |
-| AUX priority | switch | go back to AUX when the amp leaves it while a cable is in |
-| Mute | switch | gain to 0; off restores the old gain in fast steps |
-| Connect, Disconnect | button | connect now; disconnect and stay disconnected (frees the amp for the PWA or vendor app) |
-| Auto-connect | switch | reconnect by itself after a drop or reboot, kept across reboots |
-| Beep, Beep volume | switch, number | the amp's prompt tones |
-| Disconnect phone audio | button | drops the phone's Bluetooth audio link |
-| AUX cable | binary sensor | cable plugged in |
-| Bluetooth audio | binary sensor | a phone or computer is connected for audio |
-| Amp connected | binary sensor | the bridge holds the control link |
-| Amp firmware, Amp protocol | text sensor | e.g. "V002.10", "2.1" |
-| Forget amp | button | drop the stored amp and find the next one |
-| Amp power, Amp power button, Amp power after restart | switch, binary sensor, select | optional relay that powers the amp, a push button or touch module that toggles it, and what the relay does after a restart (disabled in Home Assistant by default) |
-
-Status: all entities tested on a ZK-502MT. Firmware files: [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest).
+All entities are tested on a ZK-502MT. [docs/configuration.md](docs/configuration.md) explains each one.
 
 ## One connection only
 
-The amp accepts a single control connection. While the bridge is connected, the PWA and the vendor app can't connect, and the other way round. Bluetooth audio from your phone is not affected. To use the PWA or the vendor app, press the bridge's Disconnect button (or power the board off); press Connect to take the amp back.
+The amp accepts one control connection. While the bridge holds it, the web app and the vendor app can't connect, and the other way round. Bluetooth audio from your phone isn't affected. To use one of the apps, press Disconnect or power the board off; press Connect to take the amp back.
 
 ## Getting started
 
-Pick one:
-
-| Way | For whom | Guide |
+| Way | For | Guide |
 |---|---|---|
-| Ready-made firmware file | Simplest. No ESPHome install, nothing to configure. | [docs/install-firmware-file.md](docs/install-firmware-file.md) |
-| ESPHome Device Builder | You already run ESPHome (Home Assistant add-on, Docker, LXC) and want to edit the config. | [docs/install-device-builder.md](docs/install-device-builder.md) |
-| ESPHome command line | Build and flash from your own PC (Windows, Linux, macOS). | [docs/install-command-line.md](docs/install-command-line.md) |
+| Ready-made firmware file | Simplest: flash from the browser, nothing to configure | [install-firmware-file.md](docs/install-firmware-file.md) |
+| ESPHome Device Builder | You already run ESPHome and want to edit the config | [install-device-builder.md](docs/install-device-builder.md) |
+| ESPHome command line | Build and flash from your own PC | [install-command-line.md](docs/install-command-line.md) |
 
-You need an ESP32-C3 Super Mini (any ESP32 with BLE should work, but only the C3 Super Mini is tested), a USB-C data cable, and the amp within a few metres of the board.
+You need an ESP32 board with Bluetooth LE, a USB data cable, and the amp within a few metres of the board. The ready-made firmware files ([latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest)) are for the ESP32-C3; other ESP32 boards need your own build.
 
 ## More
 
-- [docs/configuration.md](docs/configuration.md): every option and entity, with YAML.
-- [docs/how-it-works.md](docs/how-it-works.md): connection sequence, safety rules, what is sent when, the amp's quirks.
-- [docs/troubleshooting.md](docs/troubleshooting.md): common problems and their fixes.
-- [docs/development.md](docs/development.md): code layout, host tests, building, releases.
-
-## Files
-
-| Path | Content |
-|---|---|
-| `components/wuzhi_amp/` | The ESPHome external component |
-| `firmware/wuzhi-amp-lean.yaml` | Config of the public firmware, Home Assistant only |
-| `firmware/wuzhi-amp-web.yaml` | Config of the public firmware with the control page |
-| `wuzhi-amp.yaml` | Example config for your own build (with secrets) |
-| `secrets.example.yaml` | Template for `secrets.yaml` |
-| `tests/test_protocol.cpp` | Host tests for the protocol core |
-| `docs/` | Guides and reference |
-| `.github/workflows/esphome-firmware.yml` | Builds the firmware files and releases |
+- [configuration.md](docs/configuration.md): every option and entity, with YAML.
+- [how-it-works.md](docs/how-it-works.md): connection sequence, what is sent when, safety rules, the amp's quirks.
+- [troubleshooting.md](docs/troubleshooting.md): common problems and fixes.
+- [development.md](docs/development.md): file layout, host tests, building, releases.

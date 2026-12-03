@@ -1,6 +1,6 @@
 # Install: ESPHome command line
 
-Build and flash from your own PC. Works the same on Windows, Linux and macOS; the commands differ only in how Python is started.
+Build and flash from your own PC (Windows, Linux or macOS).
 
 ## 1. Install ESPHome
 
@@ -86,7 +86,7 @@ openssl rand -base64 32
 
 ## 5. Build and flash
 
-1. Close the PWA and the vendor app.
+1. Close the web app and the vendor app.
 2. Plug the board in.
 3. Run:
 

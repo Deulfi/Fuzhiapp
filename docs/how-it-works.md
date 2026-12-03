@@ -7,7 +7,7 @@ The protocol itself is documented on `main`: [PROTOCOL.md](https://github.com/De
 ```
 Home Assistant / web page
         |  Wi-Fi (ESPHome native API, encrypted)
-   ESP32-C3 running ESPHome
+   ESP32 running ESPHome
         |  BLE: service AE00, write AE01, notify AE02
    Wuzhi ZK-502MT (Jieli chip, RCSP protocol)
 ```
@@ -16,20 +16,20 @@ The amp speaks Jieli's RCSP protocol over BLE. Frames look like `FE DC BA flags 
 
 The component has two layers:
 
-- `wuzhi_protocol.*`: plain C++ without ESPHome: authentication (Bluetooth E1 / SAFER+), frame encoding, a reassembler for frames split over notifications, parsers for GetTargetInfo and GetSysInfo, and the payload builders with their limits. It is a port of the PWA's `src/protocol/` and is tested on a PC (`tests/`).
+- `wuzhi_protocol.*`: plain C++ without ESPHome: authentication (Bluetooth E1 / SAFER+), frame encoding, a reassembler for frames split over notifications, parsers for GetTargetInfo and GetSysInfo, and the payload builders with their limits. It is a port of the web app's `src/protocol/` and is tested on a PC (`tests/`).
 - `wuzhi_amp.*` and the `*.py` platforms: the ESPHome side. It drives `ble_client`, runs the connection sequence, matches replies to requests, and maps the amp's state to entities.
 
 ## Connection sequence
 
 1. **Find.** With no address configured, the first advertisement whose name starts with `name_prefix` is adopted and stored. The amp only advertises while no one holds its control connection.
-2. **Connect** and discover services. AE01 accepts only write-without-response; writes are chunked to 20 bytes like the PWA.
+2. **Connect** and discover services. AE01 accepts only write-without-response; writes are chunked to 20 bytes like the web app.
 3. **Pair** (only with `pair: true`).
 4. **Enable notifications** on AE02.
 5. **Wait** `auth_delay` (1 s).
 6. **Authenticate**, five raw (unframed) messages:
    host challenge, amp's E1 answer (checked), host "pass", amp challenge, host's E1 answer, amp "pass".
 7. **Read** what the configured entities need, all read-only: GetTargetInfo, GetSysInfo, the beep query, the model query.
-8. **Follow** the amp's pushes: `0x09` (SysInfo changed: gain, EQ, AUX cable, source) and Wuzhi `0x21` (source changed). Pushes that ask for a reply get the same bare acknowledgement the PWA sends.
+8. **Follow** the amp's pushes: `0x09` (SysInfo changed: gain, EQ, AUX cable, source) and Wuzhi `0x21` (source changed). Pushes that ask for a reply get the same bare acknowledgement the web app sends.
 
 ## What is sent, and when
 
@@ -61,7 +61,7 @@ From the project's rules (DECISIONS.md on `main`):
 
 ## Being gentle with the amp
 
-During development, repeated auth challenges and quick reconnects left the amp's control channel stuck: no device (phone, PC, ESP32) could authenticate until the amp was switched off and on. The amp also ignores a second challenge on the same connection. So:
+Repeated auth challenges and quick reconnects can leave the amp's control channel stuck: no device can authenticate until the amp is switched off and on. The amp also ignores a second challenge on the same connection. So:
 
 - One auth attempt per connection.
 - After a failed attempt (auth, pairing), the bridge disconnects and waits 30 s before reconnecting, doubling up to 10 minutes. A successful auth resets the wait.
@@ -75,7 +75,7 @@ During development, repeated auth challenges and quick reconnects left the amp's
 - The AUX switch is ignored without a cable.
 - The source push comes 2-4 times per change.
 - The "power-up info" flags byte in GetTargetInfo changes between connections (seen 0x00, 0x20, 0x6b, 0x75), so it says nothing fixed about the amp.
-- BLE pairing is not needed. (An early test suggested otherwise; the amp was stuck at the time.)
+- BLE pairing is not needed.
 
 ## ESPHome detail
 

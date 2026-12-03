@@ -9,10 +9,12 @@
 | `components/wuzhi_amp/__init__.py` | Component schema and code generation. |
 | `components/wuzhi_amp/{number,select,switch,button,binary_sensor,text_sensor}.py` | Entity platforms. |
 | `tests/test_protocol.cpp` | Host tests for the protocol core. |
-| `firmware/` | Configs of the public firmware files. |
+| `firmware/wuzhi-amp-lean.yaml`, `firmware/wuzhi-amp-web.yaml` | Configs of the public firmware files (Home Assistant only, and with the control page). |
 | `wuzhi-amp.yaml` | Example config using the local component. |
+| `secrets.example.yaml` | Template for `secrets.yaml`. |
+| `.github/workflows/esphome-firmware.yml` | Builds the firmware files and releases. |
 
-The protocol core is a port of the PWA's `src/protocol/` on `main`. Behaviour should match the PWA; where the PWA has a rule (gain stepping, AUX priority timing, EQ retry), the bridge uses the same numbers and says where they come from.
+The protocol core is a port of the web app's `src/protocol/` on `main`. Where the web app has a rule (gain stepping, AUX priority timing, EQ retry), the bridge uses the same numbers.
 
 ## Rules
 
@@ -68,4 +70,4 @@ The workflow then publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin` as a GitHub
 
 ## Branches
 
-`esphome-bridge` holds only the bridge; `main` holds the PWA and the protocol docs. The two are never merged into each other (the bridge branch deleted the PWA files). Protocol findings from bridge testing go into the docs on `main`.
+`esphome-bridge` holds only the bridge; `main` holds the web app and the protocol docs. The two are never merged into each other (the bridge branch deleted the web app files). Protocol findings from bridge testing go into the docs on `main`.

@@ -66,10 +66,10 @@ number:
       max_gain: 40
 ```
 
-- The amp's digital level (public attribute 1), the same as the PWA's gain slider. The ZK-502MT uses 0-30 and ignores 31-40. The analog knob on the amp is separate.
+- The amp's digital level (public attribute 1), the same as the web app's gain slider. The ZK-502MT uses 0-30 and ignores 31-40. The analog knob on the amp is separate.
 - `max_gain` (0-40, default 40) is the cap. The bridge never sends a higher value; higher requests are lowered to the cap.
 - Changes go in steps of 1, 120 ms apart, each confirmed by the amp. Home Assistant sees only the final value.
-- If the amp reports a value above the cap (set by another app), the first write goes straight down to the cap; stepping down from there would send values above it.
+- If another app set the gain above the cap, the first write goes straight down to the cap.
 - Unknown until the amp has reported its gain, and after a disconnect. Changes while unknown are ignored.
 
 ```yaml
@@ -81,7 +81,7 @@ button:
       name: Gain down
 ```
 
-One step of 1 per press, from the current gain (or the one still being stepped to), capped by `max_gain`. Easier than the slider in the Home Assistant app on a phone.
+One step per press, capped by `max_gain`. Easier than the slider on a phone.
 
 ## Mute
 
@@ -94,7 +94,7 @@ switch:
 
 - On: gain to 0 in one write (lowering needs no stepping).
 - Off: back to the gain before muting, in steps of 1 without the usual pause (each step waits only for the amp's reply, so 0 to 20 takes well under a second), never above `max_gain`.
-- It stays a switch: ESPHome entities have a fixed icon, so a button can't show whether the amp is muted. On a dashboard, a tile card on the switch works as a mute button.
+- It's a switch so it can show whether the amp is muted. On a dashboard, a tile card makes it a mute button.
 - Changing the gain ends the mute, and so does a gain change made elsewhere.
 
 ## Connect, Disconnect, Auto-connect
@@ -114,10 +114,10 @@ switch:
 ```
 
 - Auto-connect on (the default): the bridge connects by itself, after a drop and after a reboot. Kept across reboots of the board.
-- Disconnect: disconnects and turns Auto-connect off, so the PWA or the vendor app can use the amp's single control connection. It stays that way across reboots until you press Connect or turn Auto-connect on.
+- Disconnect: disconnects and turns Auto-connect off, so the web app or the vendor app can use the amp's single control connection. It stays that way across reboots until you press Connect or turn Auto-connect on.
 - Connect: connects now. With Auto-connect off, the bridge stays connected until the link drops and then waits for the next press.
 - While the amp power relay (below) is off, Connect does nothing.
-- These replace the earlier `connect` switch ("Connect to amp"); rename it to `auto_connect` in your config.
+- Older configs: rename the `connect` switch ("Connect to amp") to `auto_connect`.
 
 ## Amp power relay and button
 
@@ -200,7 +200,7 @@ binary_sensor:
       - switch.toggle: amp_power
 ```
 
-- `power_switch` (any switch) tells the bridge whether the amp has power. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). The saving is small; mainly it stops pointless retries against an amp without power.
+- `power_switch` (any switch) tells the bridge whether the amp has power. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). This mainly stops pointless retries against an amp without power.
 - Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so a board without a relay works as before.
 - Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
 - The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
@@ -237,7 +237,7 @@ number:
 ```
 
 - Presets Normal, Rock, Pop, Classical, Jazz, Country, and User.
-- The band numbers appear in the device page's Configuration section, not under Controls (set `entity_category: ""` on a band to move it back). Home Assistant sorts entities by name there, so "EQ 1 kHz" comes before "EQ 31 Hz"; a dashboard card shows them in the order you list them.
+- The bands appear under Configuration on the device page, sorted by name ("EQ 1 kHz" before "EQ 31 Hz"). `entity_category: ""` moves a band to Controls; a dashboard card keeps your order.
 - The band numbers show the curve the amp reports, also for presets. Changing a band (-12..+12 dB) writes the User EQ with that band changed.
 - The EQ only affects Bluetooth audio, not AUX.
 - After power-on the amp accepts an EQ only once it has played Bluetooth audio; until then it answers every EQ write with Normal. The bridge logs that, shows Normal (what the amp really uses), and sends your choice once more when Bluetooth audio connects or the source changes.
@@ -252,9 +252,9 @@ switch:
       name: AUX priority
 ```
 
-Off by default; the setting is kept across reboots of the board. Same rules as the PWA, except that it also acts on connect:
+Off by default; the setting is kept across reboots of the board. Same rules as the web app, except that it also acts on connect:
 
-- Switches to AUX when the bridge connects and finds the amp on Bluetooth or idle with a cable in (an amp that just got power, from the relay or the wall, starts on Bluetooth). The PWA doesn't do this.
+- Switches to AUX when the bridge connects and finds the amp on Bluetooth or idle with a cable in (an amp that just got power starts on Bluetooth). The web app doesn't do this.
 - Then reacts to changes the amp reports: AUX cable plugged in, or the amp moving to Bluetooth or idle. Turning AUX priority on switches nothing by itself.
 - Switches to AUX only while a cable is in. Never disconnects the phone.
 - At most one switch every 2 s and 6 per minute, then a pause of a minute. Each switch is checked again 2.5 s later, because a phone often pulls the amp back.
@@ -274,7 +274,7 @@ number:
       name: Beep volume
 ```
 
-The amp's prompt tones. Read once after connecting. The switch shows off until the amp has reported it (switches can't be "unknown"), and Mute shows off after a disconnect. The volume uses the 0-30 scale and is capped by `max_gain` like the gain.
+The amp's startup and connect/disconnect sounds, read once after connecting. The volume uses the 0-30 scale and is capped by `max_gain`. Switches can't be "unknown": Beep shows off until the amp has reported it, and Mute shows off after a disconnect.
 
 ## Disconnect phone audio
 
@@ -325,6 +325,6 @@ ESPHome's own web server: every entity on a page at `http://<name>.local`, witho
 
 ## Not included, on purpose
 
-- Renaming the amp and changing its pairing code: both restart the amp. Use the PWA.
-- The protocol logger: PWA only.
+- Renaming the amp and changing its pairing code: both restart the amp. Use the web app.
+- The protocol logger: web app only.
 - Firmware updates of the amp: not supported anywhere in this project.

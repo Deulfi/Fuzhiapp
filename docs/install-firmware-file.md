@@ -1,6 +1,6 @@
 # Install: ready-made firmware file
 
-The simplest way. You flash a finished file from the browser; there is nothing to configure and no ESPHome install.
+The simplest way: flash a finished file from the browser. No ESPHome install, nothing to configure.
 
 ## The two variants
 
@@ -15,7 +15,7 @@ The `ota.bin` files are for updates over Wi-Fi, not for the first flash.
 
 ## You need
 
-- an ESP32-C3 Super Mini,
+- an ESP32-C3 board (tested: Super Mini; the files are built for the C3 only),
 - a USB-C **data** cable (charge-only cables don't work),
 - a PC with Chrome or Edge (Firefox and Safari can't flash over USB),
 - the amp switched on, within a few metres of where the board will sit.
@@ -28,10 +28,10 @@ The `ota.bin` files are for updates over Wi-Fi, not for the first flash.
    If no port shows up: unplug the board, hold its BOOT button, plug it in, release BOOT, and try again.
 3. **Wi-Fi.** After flashing, the same page offers "Configure Wi-Fi". Pick your network and enter the password.
    If you skip that, or the board can't reach your Wi-Fi later, it opens a hotspot named "Wuzhi Amp Bridge Setup". Join it with a phone; a page opens where you pick your network.
-4. **The amp.** Close the PWA and the vendor app, so nothing holds the amp's control connection. The amp only advertises while it is free. The board finds it within a few seconds and remembers it.
+4. **The amp.** Close the web app and the vendor app, so nothing holds the amp's control connection. The amp only advertises while it is free. The board finds it within a few seconds and remembers it.
 5. **Home Assistant.** Settings, Devices and services: Home Assistant shows the discovered "Wuzhi Amp Bridge". Click Configure. Adopting it sets the encryption key; you don't type one.
 
-Until Home Assistant has adopted the board, its API and wireless updates have no key, like any ESPHome device fresh from a firmware file. Adopt it soon after flashing.
+Until then, the board's API and wireless updates have no key, so adopt it soon after flashing.
 
 ## Without Home Assistant
 

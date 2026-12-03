@@ -1,8 +1,6 @@
 # Install: ESPHome Device Builder
 
-For people who already run the ESPHome Device Builder: the Home Assistant add-on ("ESPHome Device Builder"), the Docker image, or an LXC/VM. You get a normal ESPHome config that you can change, and updates go over Wi-Fi.
-
-The Device Builder fetches the component from this branch on GitHub. No files need to be copied to the machine it runs on.
+For people who already run the ESPHome Device Builder (Home Assistant add-on, Docker, LXC or VM). You get a normal ESPHome config you can change, updates go over Wi-Fi, and the component is fetched from GitHub, so nothing needs copying.
 
 ## 1. Secrets
 
@@ -14,21 +12,15 @@ wifi_password: "your-wifi-password"
 api_key: "..."
 ```
 
-`api_key` encrypts the connection to Home Assistant, and OTA updates use it too. It is 32 random bytes in base64. Ways to get one:
+`api_key` encrypts the connection to Home Assistant and OTA updates: 32 random bytes in base64. The Device Builder's new-device wizard writes one into the new YAML (`api: encryption: key:`), or generate one (PowerShell, then Linux/macOS):
 
-- When you create a device with the Device Builder's wizard, it writes a random key into the new YAML (`api: encryption: key:`). Copy that.
-- The ESPHome docs page of the Native API component shows a freshly generated key on every load.
-- PowerShell:
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Fill($b); [Convert]::ToBase64String($b)
+```
 
-  ```powershell
-  $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Fill($b); [Convert]::ToBase64String($b)
-  ```
-
-- Linux/macOS:
-
-  ```sh
-  openssl rand -base64 32
-  ```
+```sh
+openssl rand -base64 32
+```
 
 ## 2. The config
 
@@ -45,11 +37,11 @@ external_components:
     refresh: 1d
 ```
 
-`refresh` is how often the Device Builder checks GitHub for a newer component. `0s` fetches on every build (useful while testing new versions), `1d` once a day.
+`refresh` is how often it checks GitHub for a newer component: `1d` once a day, `0s` on every build.
 
 Remove entities you don't want; all of them are optional. [configuration.md](configuration.md) explains each one.
 
-Click Validate. "Configuration valid" means the YAML is fine.
+Click Validate to check the YAML.
 
 ## 3. First flash
 
@@ -63,7 +55,7 @@ If your Device Builder runs on the same PC, or is reached over HTTPS, Install, t
 
 ## 4. The amp
 
-Close the PWA and the vendor app. Open Logs for the device in the Device Builder. Within a few seconds you should see:
+Close the web app and the vendor app. Open Logs for the device in the Device Builder. Within a few seconds you should see:
 
 ```
 [I][wuzhi_amp]: Found amp "wuzhi APP", RSSI -63; stored (address not logged)
