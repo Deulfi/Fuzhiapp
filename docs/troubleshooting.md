@@ -39,5 +39,5 @@ Logs: in the Device Builder, the device's Logs button; on the command line, `esp
 | EQ jumps back to Normal | The amp's power-on lock: it accepts EQ only after Bluetooth audio has played. The bridge retries when Bluetooth audio connects. |
 | EQ has no effect | The EQ only affects Bluetooth audio, not AUX. |
 | AUX not selected | No cable plugged in; the log says `No AUX cable plugged in; not switching` (ESPHome log, not the Home Assistant logbook). |
-| AUX priority does nothing | It reacts only to changes, not to its own switching on. Check that a cable is in. "Paused" in the log means Bluetooth was picked in the source select. |
+| AUX priority does nothing | It acts on connect and on changes, not on its own switching on. Check that a cable is in. "Paused" in the log means Bluetooth was picked in the source select; pick AUX or unplug the cable to resume. |
 | AUX priority gives up | The phone keeps pulling the amp to Bluetooth. After a minute it tries again. Disconnect phone audio helps. |

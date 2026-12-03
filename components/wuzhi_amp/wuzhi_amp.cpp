@@ -140,7 +140,7 @@ void WuzhiAmp::reset_link_() {
   this->eq_mode_ = -1;
   this->eq_sent_mode_ = -1;
   this->eq_pending_mode_ = -1;
-  this->priority_suspended_ = false;
+  // priority_suspended_ (Bluetooth picked) survives reconnects; see enforce_priority_().
   this->priority_gave_up_ = false;
   this->priority_try_count_ = 0;
   this->priority_recheck_at_ = 0;
@@ -705,10 +705,15 @@ void WuzhiAmp::set_source_(proto::Source s, const char *why) {
   this->publish_source_();
   // A source change often means Bluetooth audio started: worth another EQ try (E1).
   if (this->eq_pending_mode_ >= 0) this->retry_eq_("source changed");
-  // AUX priority reacts to changes reported by the amp, not to the first read on connect.
-  if (was_known && strcmp(why, "push") == 0 &&
-      (s == proto::Source::BLUETOOTH || s == proto::Source::IDLE)) {
-    this->enforce_priority_(s == proto::Source::IDLE ? "amp went idle" : "Bluetooth took over");
+  // AUX priority: on the first value after connecting (an amp that just got power starts on
+  // Bluetooth), and on changes the amp pushes. Whichever of source and cable is known last
+  // triggers the on-connect check.
+  if (s == proto::Source::BLUETOOTH || s == proto::Source::IDLE) {
+    if (!was_known) {
+      this->enforce_priority_("on connect");
+    } else if (strcmp(why, "push") == 0) {
+      this->enforce_priority_(s == proto::Source::IDLE ? "amp went idle" : "Bluetooth took over");
+    }
   }
   // A source change often means Bluetooth audio connected or dropped: re-read it. Not for the
   // first value after connecting, which comes from the reads just made.
@@ -737,7 +742,13 @@ void WuzhiAmp::set_aux_cable_(bool in) {
   ESP_LOGI(TAG, "AUX cable %s", in ? "plugged in" : "unplugged");
   const bool was_known = this->aux_cable_ >= 0;
   this->aux_cable_ = v;
-  if (was_known && in) this->enforce_priority_("cable plugged in");
+  if (in) {
+    this->enforce_priority_(was_known ? "cable plugged in" : "on connect");
+  } else if (this->priority_suspended_) {
+    // Also when found unplugged on connect: the cable came out while disconnected.
+    this->priority_suspended_ = false;
+    ESP_LOGI(TAG, "AUX priority active again (cable unplugged)");
+  }
 #ifdef USE_BINARY_SENSOR
   if (this->aux_cable_sensor_ != nullptr) this->aux_cable_sensor_->publish_state(in);
 #endif
@@ -919,9 +930,14 @@ void WuzhiAmp::set_aux_priority(bool on) {
   // Turning it on doesn't switch by itself: it reacts to the next change (like the PWA).
 }
 
-// Switch back to AUX when the amp leaves it while a cable is in. A phone connecting often pulls
-// the amp back to Bluetooth a moment later, so every attempt is re-checked. At most one try per
-// 2 s and 6 per minute, so it can never loop fast. Never disconnects the phone.
+// Switch back to AUX when the amp is on Bluetooth or idle while a cable is in: on connect and
+// when the amp leaves AUX. A phone connecting often pulls the amp back to Bluetooth a moment
+// later, so every attempt is re-checked. At most one try per 2 s and 6 per minute, so it can
+// never loop fast. Never disconnects the phone.
+// Unlike the PWA this also acts on connect: with a power relay the amp often starts on
+// Bluetooth with a cable in, and nothing would change after that. Picking Bluetooth pauses it
+// until AUX is picked, the cable is unplugged, AUX priority is toggled or the amp power is
+// switched off; that pause survives reconnects.
 void WuzhiAmp::enforce_priority_(const char *why) {
   if (!this->aux_priority_ || this->priority_suspended_ || this->link_ != Link::READY) return;
   if (this->aux_cable_ != 1) return;
@@ -1287,6 +1303,7 @@ void WuzhiAmp::set_amp_power(bool on) {
     this->update_auto_connect_();
   } else {
     ESP_LOGI(TAG, "Amp power off: disconnecting, not scanning");
+    this->priority_suspended_ = false;  // the amp starts fresh on the next power-on
     this->reconnect_at_ = 0;
     this->update_auto_connect_();
     if (this->link_ != Link::DISCONNECTED || this->parent()->state() != espbt::ClientState::IDLE) {

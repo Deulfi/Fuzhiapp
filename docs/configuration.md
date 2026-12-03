@@ -219,7 +219,7 @@ select:
 - Follows the amp live (source push, SysInfo push).
 - Bluetooth while already on Bluetooth sends nothing: the switch would drop the phone's audio link.
 - AUX without a cable sends nothing; the amp would ignore it.
-- Picking Bluetooth pauses AUX priority, picking AUX resumes it.
+- Picking Bluetooth pauses AUX priority, picking AUX resumes it (see AUX priority).
 
 ## EQ
 
@@ -252,12 +252,13 @@ switch:
       name: AUX priority
 ```
 
-Off by default; the setting is kept across reboots of the board. Same rules as the PWA:
+Off by default; the setting is kept across reboots of the board. Same rules as the PWA, except that it also acts on connect:
 
-- Reacts only to changes the amp reports: AUX cable plugged in, or the amp moving to Bluetooth or idle. Turning it on, or connecting, switches nothing.
+- Switches to AUX when the bridge connects and finds the amp on Bluetooth or idle with a cable in (an amp that just got power, from the relay or the wall, starts on Bluetooth). The PWA doesn't do this.
+- Then reacts to changes the amp reports: AUX cable plugged in, or the amp moving to Bluetooth or idle. Turning AUX priority on switches nothing by itself.
 - Switches to AUX only while a cable is in. Never disconnects the phone.
 - At most one switch every 2 s and 6 per minute, then a pause of a minute. Each switch is checked again 2.5 s later, because a phone often pulls the amp back.
-- Picking Bluetooth in the source select pauses it; picking AUX or reconnecting resumes it.
+- Picking Bluetooth in the source select pauses it, also across reconnects. Picking AUX, unplugging the cable, toggling AUX priority or switching the amp power relay off resumes it.
 
 ## Beep
 

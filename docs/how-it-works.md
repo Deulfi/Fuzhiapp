@@ -48,7 +48,7 @@ The bridge never sends a setting on its own. In detail:
 | the amp refused your EQ and Bluetooth audio started | the same EQ once more | write |
 | you change beep | Wuzhi `0x02` | write |
 | you press Disconnect phone audio | (Function BT,) opcode `0x06` | write |
-| AUX priority on and the amp left AUX with a cable in | Function AUX | write |
+| AUX priority on, a cable in, and the amp on Bluetooth or idle on connect or after leaving AUX | Function AUX | write |
 
 ## Safety rules
 

@@ -293,12 +293,12 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
 #endif
   std::string protocol_published_;
 
-  // AUX priority (PWA amp.ts enforcePriority): reacts to changes only, never on connect.
+  // AUX priority (PWA amp.ts enforcePriority), but also acts on connect (see enforce_priority_).
 #ifdef USE_SWITCH
   switch_::Switch *aux_priority_switch_{nullptr};
 #endif
   bool aux_priority_{false};
-  bool priority_suspended_{false};  // the user picked Bluetooth
+  bool priority_suspended_{false};  // the user picked Bluetooth; kept across reconnects
   bool priority_gave_up_{false};
   uint32_t priority_tries_[6]{};
   uint8_t priority_try_count_{0};
