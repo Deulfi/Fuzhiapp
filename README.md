@@ -29,7 +29,7 @@ Clean-room: written from the project's own protocol notes and tests on the user'
 | Amp connected | binary sensor | the bridge holds the control link |
 | Amp firmware, Amp protocol | text sensor | e.g. "V002.10", "2.1" |
 | Forget amp | button | drop the stored amp and find the next one |
-| Amp power, Amp power button | switch, binary sensor | optional relay that powers the amp, and a push button that toggles it (disabled in Home Assistant by default) |
+| Amp power, Amp power button, Amp power after restart | switch, binary sensor, select | optional relay that powers the amp, a push button or touch module that toggles it, and what the relay does after a restart (disabled in Home Assistant by default) |
 
 Status: all entities tested on a ZK-502MT, except Mute, Connect/Disconnect/Auto-connect, Gain up/down and the power relay (new, not yet tested). No release yet; the first one follows after a few days of everyday use.
 

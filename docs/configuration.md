@@ -121,13 +121,38 @@ switch:
 
 ## Amp power relay and button
 
-Optional hardware: a relay that switches the amp's power, and a push button that toggles it. The public firmware has both on GPIO4 (relay) and GPIO5 (button between the pin and GND); change them with substitutions. GPIO4 and GPIO5 are free on the ESP32-C3, the ESP32-S3 and the original ESP32 (GPIO5 is a boot strapping pin on the original ESP32, which is fine for a button with a pull-up).
+Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both on GPIO4 (relay) and GPIO5 (button); change them with substitutions. GPIO4 and GPIO5 are free on the ESP32-C3, the ESP32-S3 and the original ESP32 (GPIO5 is a boot strapping pin on the original ESP32, which is fine for a button with a pull-up).
 
 ```yaml
 substitutions:
   power_relay_pin: GPIO4
   power_relay_inverted: "false"  # "true" for relay boards that switch on a low pin
   power_button_pin: GPIO5
+  # Push button to GND: INPUT_PULLUP and "true".
+  # Touch module (TTP223 and similar, pin high while touched): INPUT_PULLDOWN and "false".
+  power_button_mode: INPUT_PULLUP
+  power_button_inverted: "true"
+
+esphome:
+  # ...
+  on_boot:
+    priority: 200
+    then:
+      - lambda: |-
+          size_t mode = id(amp_power_after_restart).active_index().value_or(0);
+          bool on = mode == 1 ? true : mode == 2 ? false : id(amp_power_last);
+          if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
+          id(amp_power_booted) = true;
+
+globals:
+  - id: amp_power_last
+    type: bool
+    restore_value: true
+    initial_value: "true"
+  - id: amp_power_booted
+    type: bool
+    restore_value: false
+    initial_value: "false"
 
 wuzhi_amp:
   ble_client_id: amp_ble
@@ -140,7 +165,23 @@ switch:
     pin:
       number: ${power_relay_pin}
       inverted: ${power_relay_inverted}
-    restore_mode: RESTORE_DEFAULT_ON
+    restore_mode: ALWAYS_OFF
+    on_state:
+      - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
+    disabled_by_default: true
+
+select:
+  - platform: template
+    id: amp_power_after_restart
+    name: Amp power after restart
+    entity_category: config
+    options:
+      - Last state
+      - "On"
+      - "Off"
+    initial_option: Last state
+    optimistic: true
+    restore_value: true
     disabled_by_default: true
 
 binary_sensor:
@@ -149,8 +190,8 @@ binary_sensor:
     name: Amp power button
     pin:
       number: ${power_button_pin}
-      mode: INPUT_PULLUP
-      inverted: true
+      mode: ${power_button_mode}
+      inverted: ${power_button_inverted}
     filters:
       - delayed_on: 30ms
       - delayed_off: 30ms
@@ -160,8 +201,9 @@ binary_sensor:
 ```
 
 - `power_switch` (any switch) tells the bridge whether the amp has power. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). The saving is small; mainly it stops pointless retries against an amp without power.
-- The relay is on by default and restores its last state, so a board without a relay works as before.
-- Both entities are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
+- Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so a board without a relay works as before.
+- Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
+- The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
 
 ## Source
 

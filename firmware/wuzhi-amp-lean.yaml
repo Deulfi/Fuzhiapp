@@ -13,6 +13,10 @@ substitutions:
   power_relay_pin: GPIO4
   power_relay_inverted: "false"  # "true" for relay boards that switch on a low pin
   power_button_pin: GPIO5
+  # Push button to GND: INPUT_PULLUP and "true".
+  # Touch module (TTP223 and similar, pin high while touched): INPUT_PULLDOWN and "false".
+  power_button_mode: INPUT_PULLUP
+  power_button_inverted: "true"
 
 esphome:
   name: ${name}
@@ -22,6 +26,28 @@ esphome:
   project:
     name: deulfi.wuzhi-amp-bridge
     version: "0.1.0"
+  on_boot:
+    # Set the amp power relay as "Amp power after restart" says. Runs after the relay,
+    # globals and select are set up (all priority 800/600), before Wi-Fi connects.
+    priority: 200
+    then:
+      - lambda: |-
+          size_t mode = id(amp_power_after_restart).active_index().value_or(0);
+          bool on = mode == 1 ? true : mode == 2 ? false : id(amp_power_last);
+          if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
+          id(amp_power_booted) = true;
+
+globals:
+  # Last state of the amp power relay, kept across restarts (for "Last state").
+  - id: amp_power_last
+    type: bool
+    restore_value: true
+    initial_value: "true"
+  # False until on_boot has set the relay, so the relay's boot-time "off" isn't recorded.
+  - id: amp_power_booted
+    type: bool
+    restore_value: false
+    initial_value: "false"
 
 esp32:
   board: esp32-c3-devkitm-1
@@ -108,6 +134,20 @@ select:
       name: Source
     eq:
       name: EQ
+  # What the amp power relay does after the board restarts or gets power back.
+  - platform: template
+    id: amp_power_after_restart
+    name: Amp power after restart
+    icon: mdi:power-settings
+    entity_category: config
+    options:
+      - Last state
+      - "On"
+      - "Off"
+    initial_option: Last state
+    optimistic: true
+    restore_value: true
+    disabled_by_default: true
 
 binary_sensor:
   - platform: wuzhi_amp
@@ -117,14 +157,14 @@ binary_sensor:
       name: Bluetooth audio
     connected:
       name: Amp connected
-  # Push button between the pin and GND: each press toggles the amp power relay.
+  # Push button or touch module: each press toggles the amp power relay.
   - platform: gpio
     id: amp_power_button
     name: Amp power button
     pin:
       number: ${power_button_pin}
-      mode: INPUT_PULLUP
-      inverted: true
+      mode: ${power_button_mode}
+      inverted: ${power_button_inverted}
     filters:
       - delayed_on: 30ms
       - delayed_off: 30ms
@@ -142,7 +182,8 @@ switch:
       name: Auto-connect
     beep:
       name: Beep
-  # Amp power relay. On by default, so a bridge without a relay behaves as before.
+  # Amp power relay. Starts off; on_boot then sets it as "Amp power after restart" says
+  # (default: last state, on the first time, so a bridge without a relay behaves as before).
   # Off: the bridge disconnects and stops scanning (wuzhi_amp power_switch).
   - platform: gpio
     id: amp_power
@@ -151,7 +192,9 @@ switch:
     pin:
       number: ${power_relay_pin}
       inverted: ${power_relay_inverted}
-    restore_mode: RESTORE_DEFAULT_ON
+    restore_mode: ALWAYS_OFF
+    on_state:
+      - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
     disabled_by_default: true
 
 button:
