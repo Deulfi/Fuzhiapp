@@ -81,7 +81,7 @@ The app only controls the amp while it's open. For a fixed setup there is a seco
 - **The same controls:** gain, source, EQ presets and the 10 bands, beep, disconnecting the phone's audio, AUX cable and Bluetooth audio state.
 - **AUX priority all the time,** not only while the app is open.
 - **Home Assistant automations,** dashboards and voice control. Without Home Assistant, the "web" firmware serves a control page on the board itself.
-- **The same safety rules as the app:** gain capped and changed in small steps, nothing sent on connect.
+- **The same safety rules as the app:** gain capped and changed in small steps, nothing sent on connect. One exception: with AUX priority on and a cable in, the bridge switches the amp back to AUX when it connects, because the amp starts on Bluetooth after every power-on.
 
 The amp allows only one control connection. While the bridge is connected, this app and the vendor app can't connect; power the board off to use them.
 

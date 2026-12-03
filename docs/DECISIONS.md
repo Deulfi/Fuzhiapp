@@ -133,3 +133,9 @@ Every write passes `checkOutgoing`. Volume writes: blocked with no confirmed cap
 - DEVICE_ID_AND_FIRMWARE.md and PROTOCOL.md merged with the analysis session's second versions; the vendor firmware links stay out.
 - Logger section "SDK probes": the read-only commands from SDK_EXTRAS.md §2, one button each plus "Run all" with a summary.
 - Not adopted from SDK_EXTRAS §1: switching to AUX automatically on every connect. The user asked that connecting changes nothing unless a profile says so; AUX priority (opt-in) covers the rest.
+
+## 2026-12-03 — Bridge: AUX priority on connect, first firmware release
+- The bridge's AUX priority now also acts on connect (opt-in, only with a cable in). Found with the power relay: the amp powers up on Bluetooth with the cable in and nothing changes afterwards, so a change-only rule never switched back. The PWA keeps the change-only rule (2026-11-21: connecting changes nothing).
+- On the bridge, picking Bluetooth pauses AUX priority across reconnects; unplugging the cable, picking AUX, toggling AUX priority or switching the amp power off resumes it.
+- Bridge power relay: "Amp power after restart" select (last state, on, off); the power button also supports touch modules (pin high while touched).
+- First bridge firmware release: esphome-v0.1.0. `main` and `esphome-bridge` stay separate branches, never merged.
