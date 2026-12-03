@@ -39,7 +39,9 @@ static const uint32_t GAIN_FAST_STEP_MS = 0;
 // Bluetooth audio (TargetInfo type 2 status) has no push; re-read it this often while the
 // sensor is configured. Read-only.
 static const uint32_t TARGET_POLL_MS = 30000;
-static const char *const SOURCE_OPTIONS[] = {"Bluetooth", "AUX", "Idle"};
+// Select indices (select.py SOURCE_OPTIONS / EQ_OPTIONS): the last option is display only.
+static const size_t SOURCE_NOT_CONNECTED = 3;
+static const size_t EQ_NOT_CONNECTED = proto::EQ_MODE_COUNT;
 static const uint32_t EQ_CHECK_MS = 3000;  // the amp answers an EQ write with a push of the EQ it uses
 // AUX priority timing, DEFAULT_TIMING in src/app/timing.ts
 static const uint32_t PRIORITY_GAP_MS = 2000;
@@ -62,16 +64,29 @@ void WuzhiAmp::setup() {
   }
   this->publish_gain_();  // unknown until the amp reports it
   this->publish_connected_(false);
+  this->publish_source_();  // "Not connected"
+  this->publish_eq_();
+  this->publish_beep_();
 #ifdef USE_SWITCH
-  if (this->connect_switch_ != nullptr) {
-    auto initial = this->connect_switch_->get_initial_state_with_restore_mode();
-    this->connect_enabled_ = !initial.has_value() || *initial;
-    this->connect_switch_->publish_state(this->connect_enabled_);
-    if (!this->connect_enabled_) {
-      ESP_LOGI(TAG, "Connect to amp is off: staying disconnected");
-      this->parent()->set_auto_connect(false);
-    }
+  if (this->auto_connect_switch_ != nullptr) {
+    auto initial = this->auto_connect_switch_->get_initial_state_with_restore_mode();
+    this->auto_connect_ = !initial.has_value() || *initial;
+    this->auto_connect_switch_->publish_state(this->auto_connect_);
+    if (!this->auto_connect_) ESP_LOGI(TAG, "Auto-connect is off: press Connect to connect");
   }
+  if (this->power_switch_ != nullptr) {
+    // The relay switch is set up before this component, so its restored state is known.
+    this->powered_ = this->power_switch_->state;
+    this->power_switch_->add_on_state_callback([this](bool on) { this->set_amp_power(on); });
+    if (!this->powered_) ESP_LOGI(TAG, "Amp power is off: not connecting");
+  }
+#endif
+  this->update_auto_connect_();
+  // The BLE tracker is set up after this component: stop its scan on the first loop.
+  if (!this->powered_) this->defer([this]() {
+    if (!this->powered_) this->set_scanning_(false);
+  });
+#ifdef USE_SWITCH
   this->publish_mute_();
   if (this->aux_priority_switch_ != nullptr) {
     auto initial = this->aux_priority_switch_->get_initial_state_with_restore_mode();
@@ -133,6 +148,11 @@ void WuzhiAmp::reset_link_() {
   this->beep_volume_ = -1;
   this->drop_ = Drop::IDLE;
   this->drop_waiting_ = false;
+  this->muted_ = false;  // gain is unknown until the next connection
+  this->gain_before_mute_ = -1;
+  this->publish_mute_();
+  this->publish_source_();
+  this->publish_eq_();
   this->publish_beep_();
   this->publish_eq_bands_();
   this->publish_connected_(false);
@@ -146,11 +166,19 @@ void WuzhiAmp::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gat
       break;
 
     case ESP_GATTC_DISCONNECT_EVT:
-    case ESP_GATTC_CLOSE_EVT:
+    case ESP_GATTC_CLOSE_EVT: {
+      const bool was_ready = this->link_ == Link::READY;
       if (this->link_ != Link::DISCONNECTED) ESP_LOGW(TAG, "Disconnected from amp");
       this->reset_link_();
       this->node_state = espbt::ClientState::IDLE;
+      // Without auto-connect, a session from the Connect button ends with its link.
+      if (was_ready && !this->auto_connect_ && this->session_wanted_) {
+        ESP_LOGI(TAG, "Auto-connect is off: not reconnecting");
+        this->session_wanted_ = false;
+      }
+      if (this->reconnect_at_ == 0) this->update_auto_connect_();
       break;
+    }
 
     case ESP_GATTC_SEARCH_CMPL_EVT: {
       auto *wr = this->parent()->get_characteristic(espbt::ESPBTUUID::from_uint16(SERVICE_UUID),
@@ -252,7 +280,7 @@ void WuzhiAmp::loop() {
   if (this->reconnect_at_ != 0 && static_cast<int32_t>(now - this->reconnect_at_) >= 0) {
     this->reconnect_at_ = 0;
     ESP_LOGI(TAG, "Back-off over, allowing reconnect");
-    this->allow_reconnect_();
+    this->update_auto_connect_();
   }
 
   if (this->link_ == Link::PAIRING && this->pair_deadline_ != 0 &&
@@ -370,6 +398,7 @@ void WuzhiAmp::on_authenticated_() {
   ESP_LOGI(TAG, "Authenticated with amp");
   this->backoff_ms_ = 0;
   this->link_ = Link::READY;
+  this->session_wanted_ = true;
   this->reassembler_.reset();
   this->publish_connected_(true);
   // Both reads are read-only. GetSysInfo only when an entity needs the amp's state.
@@ -598,6 +627,20 @@ void WuzhiAmp::request_gain(float value) {
   }
 }
 
+void WuzhiAmp::nudge_gain(int delta) {
+  if (this->link_ != Link::READY || this->gain_current_ < 0) {
+    ESP_LOGW(TAG, "Gain step ignored: amp not connected or gain not known yet");
+    return;
+  }
+  const int from = this->gain_target_ >= 0 ? this->gain_target_ : this->gain_current_;
+  const int to = std::max(0, std::min(from + delta, this->max_gain_));
+  if (to == from) {
+    ESP_LOGI(TAG, "Gain already at %d", from);
+    return;
+  }
+  this->request_gain(static_cast<float>(to));
+}
+
 void WuzhiAmp::step_gain_() {
   if (this->gain_target_ < 0 || this->gain_in_flight_ || this->gain_current_ < 0) return;
   if (this->gain_target_ == this->gain_current_) {
@@ -675,6 +718,10 @@ void WuzhiAmp::set_source_(proto::Source s, const char *why) {
 void WuzhiAmp::publish_source_() {
 #ifdef USE_SELECT
   if (this->source_select_ == nullptr) return;
+  if (this->link_ != Link::READY) {
+    this->source_select_->publish_state(SOURCE_NOT_CONNECTED);
+    return;
+  }
   switch (this->source_) {
     case proto::Source::BLUETOOTH: this->source_select_->publish_state(static_cast<size_t>(0)); break;
     case proto::Source::AUX: this->source_select_->publish_state(static_cast<size_t>(1)); break;
@@ -719,7 +766,10 @@ void WuzhiAmp::publish_connected_(bool on) {
 }
 
 void WuzhiAmp::request_source(size_t index) {
-  if (index >= 3) return;
+  if (index >= SOURCE_NOT_CONNECTED) {  // display only
+    this->publish_source_();
+    return;
+  }
   if (this->link_ != Link::READY || this->source_in_flight_) {
     ESP_LOGW(TAG, "Source change ignored: amp not connected or a change is still running");
     this->publish_source_();
@@ -800,13 +850,21 @@ void WuzhiAmp::apply_eq_(uint8_t mode, const int8_t gains[10]) {
 
 void WuzhiAmp::publish_eq_() {
 #ifdef USE_SELECT
-  if (this->eq_select_ == nullptr || this->eq_mode_ < 0 || this->eq_mode_ >= proto::EQ_MODE_COUNT) return;
+  if (this->eq_select_ == nullptr) return;
+  if (this->link_ != Link::READY) {
+    this->eq_select_->publish_state(EQ_NOT_CONNECTED);
+    return;
+  }
+  if (this->eq_mode_ < 0 || this->eq_mode_ >= proto::EQ_MODE_COUNT) return;
   this->eq_select_->publish_state(static_cast<size_t>(this->eq_mode_));
 #endif
 }
 
 void WuzhiAmp::request_eq(size_t mode) {
-  if (mode >= proto::EQ_MODE_COUNT) return;
+  if (mode >= proto::EQ_MODE_COUNT) {  // "Not connected" is display only
+    this->publish_eq_();
+    return;
+  }
   if (this->link_ != Link::READY || this->eq_mode_ < 0) {
     ESP_LOGW(TAG, "EQ change ignored: amp not connected or EQ not known yet");
     this->publish_eq_();
@@ -940,7 +998,7 @@ void WuzhiAmp::forget_amp() {
   this->adopted_address_ = 0;
   this->backoff_ms_ = 0;
   this->reconnect_at_ = 0;
-  this->allow_reconnect_();
+  this->update_auto_connect_();
   if (this->link_ != Link::DISCONNECTED || this->parent()->state() != espbt::ClientState::IDLE) {
     this->parent()->disconnect();
   }
@@ -1005,7 +1063,8 @@ void WuzhiAmp::on_wuzhi_push_(uint8_t cmd, const proto::Bytes &data) {
 
 void WuzhiAmp::publish_beep_() {
 #ifdef USE_SWITCH
-  if (this->beep_switch_ != nullptr && this->beep_on_ >= 0) this->beep_switch_->publish_state(this->beep_on_ == 1);
+  // Switches can't be "unknown": off while the amp hasn't reported it.
+  if (this->beep_switch_ != nullptr) this->beep_switch_->publish_state(this->beep_on_ == 1);
 #endif
 #ifdef USE_NUMBER
   if (this->beep_volume_number_ != nullptr) {
@@ -1160,29 +1219,80 @@ void WuzhiAmp::set_mute(bool on) {
   this->publish_mute_();
 }
 
-// -------------------------------------------------------- connect switch ---
+// ------------------------------------------------ connection and power ---
 
-void WuzhiAmp::allow_reconnect_() {
-  if (this->connect_enabled_) this->parent()->set_auto_connect(true);
+void WuzhiAmp::update_auto_connect_() {
+  const bool want = this->powered_ && this->reconnect_at_ == 0 && (this->auto_connect_ || this->session_wanted_);
+  this->parent()->set_auto_connect(want);
 }
 
-void WuzhiAmp::set_connect_enabled(bool on) {
-  this->connect_enabled_ = on;
-#ifdef USE_SWITCH
-  if (this->connect_switch_ != nullptr) this->connect_switch_->publish_state(on);
-#endif
+void WuzhiAmp::set_scanning_(bool on) {
+  auto *tracker = espbt::global_esp32_ble_tracker;
+  if (tracker == nullptr) return;
+  tracker->set_scan_continuous(on);
   if (on) {
-    ESP_LOGI(TAG, "Connect to amp: on");
+    tracker->start_scan();
+  } else {
+    tracker->stop_scan();
+  }
+}
+
+void WuzhiAmp::set_auto_connect_enabled(bool on) {
+  this->auto_connect_ = on;
+#ifdef USE_SWITCH
+  if (this->auto_connect_switch_ != nullptr) this->auto_connect_switch_->publish_state(on);
+#endif
+  ESP_LOGI(TAG, "Auto-connect: %s", on ? "on" : "off (stays connected until the link drops)");
+  if (on) {
     this->backoff_ms_ = 0;
     this->reconnect_at_ = 0;
-    this->parent()->set_auto_connect(true);
-  } else {
-    ESP_LOGI(TAG, "Connect to amp: off, disconnecting and staying disconnected");
+  }
+  this->update_auto_connect_();
+}
+
+void WuzhiAmp::connect_now() {
+  if (!this->powered_) {
+    ESP_LOGW(TAG, "Connect ignored: amp power is off");
+    return;
+  }
+  if (this->link_ == Link::READY) {
+    ESP_LOGI(TAG, "Already connected");
+    return;
+  }
+  ESP_LOGI(TAG, "Connecting to the amp%s", this->auto_connect_ ? "" : " (auto-connect off: until the link drops)");
+  this->session_wanted_ = true;
+  this->backoff_ms_ = 0;
+  this->reconnect_at_ = 0;
+  this->update_auto_connect_();
+}
+
+void WuzhiAmp::disconnect_now() {
+  ESP_LOGI(TAG, "Disconnect: auto-connect off, staying disconnected until Connect");
+  this->session_wanted_ = false;
+  this->reconnect_at_ = 0;
+  this->set_auto_connect_enabled(false);  // publishes the switch and tells ble_client
+  if (this->link_ != Link::DISCONNECTED || this->parent()->state() != espbt::ClientState::IDLE) {
+    this->parent()->disconnect();
+  }
+}
+
+void WuzhiAmp::set_amp_power(bool on) {
+  if (on == this->powered_) return;
+  this->powered_ = on;
+  if (on) {
+    ESP_LOGI(TAG, "Amp power on: connecting");
+    this->backoff_ms_ = 0;
     this->reconnect_at_ = 0;
-    this->parent()->set_auto_connect(false);
+    this->set_scanning_(true);
+    this->update_auto_connect_();
+  } else {
+    ESP_LOGI(TAG, "Amp power off: disconnecting, not scanning");
+    this->reconnect_at_ = 0;
+    this->update_auto_connect_();
     if (this->link_ != Link::DISCONNECTED || this->parent()->state() != espbt::ClientState::IDLE) {
       this->parent()->disconnect();
     }
+    this->set_scanning_(false);
   }
 }
 

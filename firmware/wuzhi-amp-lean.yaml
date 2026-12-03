@@ -8,6 +8,11 @@
 substitutions:
   name: wuzhi-amp-bridge
   friendly_name: Wuzhi Amp Bridge
+  # Amp power relay and its push button (optional hardware, see docs/configuration.md).
+  # GPIO4/GPIO5 are free on the ESP32-C3, ESP32-S3 and the original ESP32.
+  power_relay_pin: GPIO4
+  power_relay_inverted: "false"  # "true" for relay boards that switch on a low pin
+  power_button_pin: GPIO5
 
 esphome:
   name: ${name}
@@ -67,6 +72,7 @@ ble_client:
 
 wuzhi_amp:
   ble_client_id: amp_ble
+  power_switch: amp_power
 
 number:
   - platform: wuzhi_amp
@@ -111,6 +117,20 @@ binary_sensor:
       name: Bluetooth audio
     connected:
       name: Amp connected
+  # Push button between the pin and GND: each press toggles the amp power relay.
+  - platform: gpio
+    id: amp_power_button
+    name: Amp power button
+    pin:
+      number: ${power_button_pin}
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    disabled_by_default: true
+    on_press:
+      - switch.toggle: amp_power
 
 switch:
   - platform: wuzhi_amp
@@ -118,10 +138,21 @@ switch:
       name: AUX priority
     mute:
       name: Mute
-    connect:
-      name: Connect to amp
+    auto_connect:
+      name: Auto-connect
     beep:
       name: Beep
+  # Amp power relay. On by default, so a bridge without a relay behaves as before.
+  # Off: the bridge disconnects and stops scanning (wuzhi_amp power_switch).
+  - platform: gpio
+    id: amp_power
+    name: Amp power
+    icon: mdi:power
+    pin:
+      number: ${power_relay_pin}
+      inverted: ${power_relay_inverted}
+    restore_mode: RESTORE_DEFAULT_ON
+    disabled_by_default: true
 
 button:
   - platform: wuzhi_amp
@@ -129,6 +160,14 @@ button:
       name: Forget amp
     disconnect_phone:
       name: Disconnect phone audio
+    connect:
+      name: Connect
+    disconnect:
+      name: Disconnect
+    gain_up:
+      name: Gain up
+    gain_down:
+      name: Gain down
 
 text_sensor:
   - platform: wuzhi_amp

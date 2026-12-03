@@ -1,4 +1,4 @@
-"""Forget amp and Disconnect phone audio as Home Assistant buttons."""
+"""Connection, gain step, Forget amp and Disconnect phone audio as Home Assistant buttons."""
 
 import esphome.codegen as cg
 from esphome.components import button
@@ -11,9 +11,16 @@ DEPENDENCIES = ["wuzhi_amp"]
 
 CONF_FORGET_AMP = "forget_amp"
 CONF_DISCONNECT_PHONE = "disconnect_phone"
+CONF_CONNECT = "connect"
+CONF_DISCONNECT = "disconnect"
+CONF_GAIN_UP = "gain_up"
+CONF_GAIN_DOWN = "gain_down"
 
 ForgetAmpButton = wuzhi_amp_ns.class_("ForgetAmpButton", button.Button)
 DisconnectPhoneButton = wuzhi_amp_ns.class_("DisconnectPhoneButton", button.Button)
+ConnectButton = wuzhi_amp_ns.class_("ConnectButton", button.Button)
+DisconnectButton = wuzhi_amp_ns.class_("DisconnectButton", button.Button)
+GainStepButton = wuzhi_amp_ns.class_("GainStepButton", button.Button)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -30,6 +37,17 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_DISCONNECT_PHONE): button.button_schema(
             DisconnectPhoneButton, icon="mdi:bluetooth-off"
         ),
+        # Connect now. With auto-connect off, only until the link drops.
+        cv.Optional(CONF_CONNECT): button.button_schema(
+            ConnectButton, icon="mdi:bluetooth-connect", entity_category=ENTITY_CATEGORY_CONFIG
+        ),
+        # Disconnect and turn auto-connect off, freeing the amp for the PWA or vendor app.
+        cv.Optional(CONF_DISCONNECT): button.button_schema(
+            DisconnectButton, icon="mdi:link-off", entity_category=ENTITY_CATEGORY_CONFIG
+        ),
+        # One gain step up / down, capped like the gain number. Easier than the slider on a phone.
+        cv.Optional(CONF_GAIN_UP): button.button_schema(GainStepButton, icon="mdi:volume-plus"),
+        cv.Optional(CONF_GAIN_DOWN): button.button_schema(GainStepButton, icon="mdi:volume-minus"),
     }
 )
 
@@ -42,3 +60,12 @@ async def to_code(config):
     if conf := config.get(CONF_DISCONNECT_PHONE):
         b = await button.new_button(conf)
         await cg.register_parented(b, amp)
+    for key in (CONF_CONNECT, CONF_DISCONNECT):
+        if conf := config.get(key):
+            b = await button.new_button(conf)
+            await cg.register_parented(b, amp)
+    for key, delta in ((CONF_GAIN_UP, 1), (CONF_GAIN_DOWN, -1)):
+        if conf := config.get(key):
+            b = await button.new_button(conf)
+            await cg.register_parented(b, amp)
+            cg.add(b.set_delta(delta))

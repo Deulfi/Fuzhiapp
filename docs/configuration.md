@@ -72,6 +72,17 @@ number:
 - If the amp reports a value above the cap (set by another app), the first write goes straight down to the cap; stepping down from there would send values above it.
 - Unknown until the amp has reported its gain, and after a disconnect. Changes while unknown are ignored.
 
+```yaml
+button:
+  - platform: wuzhi_amp
+    gain_up:
+      name: Gain up
+    gain_down:
+      name: Gain down
+```
+
+One step of 1 per press, from the current gain (or the one still being stepped to), capped by `max_gain`. Easier than the slider in the Home Assistant app on a phone.
+
 ## Mute
 
 ```yaml
@@ -86,17 +97,71 @@ switch:
 - It stays a switch: ESPHome entities have a fixed icon, so a button can't show whether the amp is muted. On a dashboard, a tile card on the switch works as a mute button.
 - Changing the gain ends the mute, and so does a gain change made elsewhere.
 
-## Connect to amp
+## Connect, Disconnect, Auto-connect
 
 ```yaml
-switch:
+button:
   - platform: wuzhi_amp
     connect:
-      name: Connect to amp
+      name: Connect
+    disconnect:
+      name: Disconnect
+
+switch:
+  - platform: wuzhi_amp
+    auto_connect:
+      name: Auto-connect
 ```
 
-- Off: the bridge disconnects and stays disconnected, so the PWA or the vendor app can use the amp's single control connection. Kept across reboots of the board.
-- On (the default): the bridge connects again.
+- Auto-connect on (the default): the bridge connects by itself, after a drop and after a reboot. Kept across reboots of the board.
+- Disconnect: disconnects and turns Auto-connect off, so the PWA or the vendor app can use the amp's single control connection. It stays that way across reboots until you press Connect or turn Auto-connect on.
+- Connect: connects now. With Auto-connect off, the bridge stays connected until the link drops and then waits for the next press.
+- While the amp power relay (below) is off, Connect does nothing.
+- These replace the earlier `connect` switch ("Connect to amp"); rename it to `auto_connect` in your config.
+
+## Amp power relay and button
+
+Optional hardware: a relay that switches the amp's power, and a push button that toggles it. The public firmware has both on GPIO4 (relay) and GPIO5 (button between the pin and GND); change them with substitutions. GPIO4 and GPIO5 are free on the ESP32-C3, the ESP32-S3 and the original ESP32 (GPIO5 is a boot strapping pin on the original ESP32, which is fine for a button with a pull-up).
+
+```yaml
+substitutions:
+  power_relay_pin: GPIO4
+  power_relay_inverted: "false"  # "true" for relay boards that switch on a low pin
+  power_button_pin: GPIO5
+
+wuzhi_amp:
+  ble_client_id: amp_ble
+  power_switch: amp_power
+
+switch:
+  - platform: gpio
+    id: amp_power
+    name: Amp power
+    pin:
+      number: ${power_relay_pin}
+      inverted: ${power_relay_inverted}
+    restore_mode: RESTORE_DEFAULT_ON
+    disabled_by_default: true
+
+binary_sensor:
+  - platform: gpio
+    id: amp_power_button
+    name: Amp power button
+    pin:
+      number: ${power_button_pin}
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    disabled_by_default: true
+    on_press:
+      - switch.toggle: amp_power
+```
+
+- `power_switch` (any switch) tells the bridge whether the amp has power. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). The saving is small; mainly it stops pointless retries against an amp without power.
+- The relay is on by default and restores its last state, so a board without a relay works as before.
+- Both entities are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
 
 ## Source
 
@@ -108,6 +173,7 @@ select:
 ```
 
 - Bluetooth, AUX, or Idle. Idle is only shown (the amp has no source); selecting it does nothing.
+- "Not connected" while the bridge has no link (ESPHome selects can't be "unknown"); selecting it does nothing. The EQ select does the same.
 - Follows the amp live (source push, SysInfo push).
 - Bluetooth while already on Bluetooth sends nothing: the switch would drop the phone's audio link.
 - AUX without a cable sends nothing; the amp would ignore it.
@@ -165,7 +231,7 @@ number:
       name: Beep volume
 ```
 
-The amp's prompt tones. Read once after connecting. The volume uses the 0-30 scale and is capped by `max_gain` like the gain.
+The amp's prompt tones. Read once after connecting. The switch shows off until the amp has reported it (switches can't be "unknown"), and Mute shows off after a disconnect. The volume uses the 0-30 scale and is capped by `max_gain` like the gain.
 
 ## Disconnect phone audio
 

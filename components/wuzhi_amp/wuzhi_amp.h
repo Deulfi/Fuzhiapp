@@ -91,12 +91,22 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   // Mute: gain to 0 in one write. Unmute: back to the old gain, stepped, capped.
 #ifdef USE_SWITCH
   void set_mute_switch(switch_::Switch *s) { this->mute_switch_ = s; }
-  void set_connect_switch(switch_::Switch *s) { this->connect_switch_ = s; }
 #endif
   void set_mute(bool on);
-  // "Connect to amp": off disconnects and stays disconnected (kept across reboots), freeing
-  // the amp's single control connection for the PWA or the vendor app.
-  void set_connect_enabled(bool on);
+
+  // Connection control. "Auto-connect" (switch, kept across reboots): reconnect by itself
+  // after a drop or a reboot. "Connect" (button): connect now, even with auto-connect off
+  // (then only until the link drops). "Disconnect" (button): disconnect and turn
+  // auto-connect off, freeing the amp's single control connection for the PWA or vendor app.
+#ifdef USE_SWITCH
+  void set_auto_connect_switch(switch_::Switch *s) { this->auto_connect_switch_ = s; }
+  // Relay that powers the amp. Off: no connecting and no BLE scanning; on: connect again.
+  void set_power_switch(switch_::Switch *s) { this->power_switch_ = s; }
+#endif
+  void set_auto_connect_enabled(bool on);
+  void connect_now();
+  void disconnect_now();
+  void set_amp_power(bool on);
 
   // beep (Wuzhi custom 0x02 / 0x12)
 #ifdef USE_SWITCH
@@ -117,6 +127,8 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
 #endif
   // From the gain number (Home Assistant, web page). Steps toward the value, capped.
   void request_gain(float value);
+  // From the Gain up / Gain down buttons: one step from the current (or pending) gain.
+  void nudge_gain(int delta);
 
  protected:
   enum class Link { DISCONNECTED, PAIRING, DISCOVERED, AUTHENTICATING, READY };
@@ -151,7 +163,10 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void step_gain_();
   void publish_gain_();
   void publish_mute_();
-  void allow_reconnect_();
+  // Tells ble_client whether to connect by itself: powered, not backing off, and
+  // auto-connect on or a Connect press still wanted.
+  void update_auto_connect_();
+  void set_scanning_(bool on);
   void apply_target_info_(const wuzhi_proto::TargetInfo &t);
   void set_source_(wuzhi_proto::Source s, const char *why);
   void publish_source_();
@@ -215,11 +230,14 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   // mute
 #ifdef USE_SWITCH
   switch_::Switch *mute_switch_{nullptr};
-  switch_::Switch *connect_switch_{nullptr};
+  switch_::Switch *auto_connect_switch_{nullptr};
+  switch_::Switch *power_switch_{nullptr};
 #endif
   bool muted_{false};
   int gain_before_mute_{-1};
-  bool connect_enabled_{true};
+  bool auto_connect_{true};
+  bool session_wanted_{false};  // Connect pressed, or a link is up; cleared when it drops without auto-connect
+  bool powered_{true};
 
   // source, AUX cable, Bluetooth audio
 #ifdef USE_SELECT
@@ -307,9 +325,9 @@ class MuteSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
   void write_state(bool state) override { this->parent_->set_mute(state); }
 };
 
-class ConnectSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
+class AutoConnectSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
  protected:
-  void write_state(bool state) override { this->parent_->set_connect_enabled(state); }
+  void write_state(bool state) override { this->parent_->set_auto_connect_enabled(state); }
 };
 
 class BeepSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
@@ -349,6 +367,25 @@ class AuxPrioritySwitch : public switch_::Switch, public Parented<WuzhiAmp> {
 #endif
 
 #ifdef USE_BUTTON
+class ConnectButton : public button::Button, public Parented<WuzhiAmp> {
+ protected:
+  void press_action() override { this->parent_->connect_now(); }
+};
+
+class DisconnectButton : public button::Button, public Parented<WuzhiAmp> {
+ protected:
+  void press_action() override { this->parent_->disconnect_now(); }
+};
+
+class GainStepButton : public button::Button, public Parented<WuzhiAmp> {
+ public:
+  void set_delta(int d) { this->delta_ = d; }
+
+ protected:
+  void press_action() override { this->parent_->nudge_gain(this->delta_); }
+  int delta_{1};
+};
+
 class ForgetAmpButton : public button::Button, public Parented<WuzhiAmp> {
  protected:
   void press_action() override { this->parent_->forget_amp(); }
