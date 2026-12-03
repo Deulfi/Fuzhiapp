@@ -31,7 +31,7 @@ Clean-room: written from the project's own protocol notes and tests on the user'
 | Forget amp | button | drop the stored amp and find the next one |
 | Amp power, Amp power button, Amp power after restart | switch, binary sensor, select | optional relay that powers the amp, a push button or touch module that toggles it, and what the relay does after a restart (disabled in Home Assistant by default) |
 
-Status: all entities tested on a ZK-502MT, except Mute, Connect/Disconnect/Auto-connect, Gain up/down and the power relay (new, not yet tested). No release yet; the first one follows after a few days of everyday use.
+Status: all entities tested on a ZK-502MT. Firmware files: [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest).
 
 ## One connection only
 
