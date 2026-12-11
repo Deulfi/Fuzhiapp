@@ -63,7 +63,6 @@ export function pairingSet(enabled: boolean, code: string): Uint8Array {
   return dspFrame(WuzhiCmd.PairingSet, Uint8Array.of(enabled ? 1 : 0, ...Array.from(code, (c) => c.charCodeAt(0))));
 }
 
-/** Vendor-app source select (§12.4): 1 Bluetooth, 3 AUX. */
 /** n: 1 Bluetooth, 2 USB, 3 AUX [D §12.2; USB untested]. */
 export const sourceSelect = (n: 1 | 2 | 3) => dspFrame(WuzhiCmd.SourceSelect, Uint8Array.of(n));
 

@@ -104,6 +104,19 @@ describe('Mute', () => {
     await a.toggleMute();
     expect(Math.max(...gains)).toBe(2);
   });
+  it('a failed mute leaves no unmute target behind', async () => {
+    const a = idleAmp();
+    (a as unknown as { client: unknown }).client = {
+      request: async () => {
+        throw new Error('link lost');
+      },
+    };
+    a.state = { volume: 6 };
+    await expect(a.toggleMute()).rejects.toThrow('link lost');
+    expect(a.unmuteGain).toBeNull();
+    a.state = { volume: 0 }; // gain later set to 0 by hand: not a mute
+    expect(a.muted).toBe(false);
+  });
   it('a new gain ends the mute', async () => {
     const { a } = recordingAmp();
     a.state = { volume: 4 };
@@ -136,6 +149,16 @@ describe('review fixes', () => {
     await expect(a.connect()).resolves.toBeUndefined(); // no device chosen: would throw if it ran
     a.status = 'connecting';
     await expect(a.connect()).resolves.toBeUndefined();
+  });
+
+  it('a second connect during the pre-checks of the first is turned away', async () => {
+    const a = new Amp({ onChange: () => {}, onMessage: () => {} });
+    (a as unknown as { device: unknown }).device = { id: 'amp', name: 'Amp', addEventListener() {}, removeEventListener() {} };
+    const first = a.connect(); // waits on the Bluetooth checks first
+    expect(a.status).toBe('connecting');
+    await expect(a.connect()).resolves.toBeUndefined();
+    await expect(first).rejects.toThrow('no GATT server'); // the fake device has no GATT
+    expect(a.status).toBe('disconnected');
   });
 
   it('never sends gain above the amp-reported maximum', async () => {

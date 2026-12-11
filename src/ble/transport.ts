@@ -44,15 +44,15 @@ export function rememberDevice(d: BluetoothDevice): void {
   }
 }
 
-/**
- * The last amp, if the browser still grants access to it (`navigator.bluetooth.getDevices()`).
- * Chrome only has this when its permissions backend supports it; elsewhere it returns null.
- */
 /** Whether this browser can reconnect without the chooser at all. */
 export function canReconnectSilently(): boolean {
   return typeof navigator !== 'undefined' && !!(navigator.bluetooth as Bluetooth & { getDevices?: unknown })?.getDevices;
 }
 
+/**
+ * The last amp, if the browser still grants access to it (`navigator.bluetooth.getDevices()`).
+ * Chrome only has this when its permissions backend supports it; elsewhere it returns null.
+ */
 export async function knownDevice(): Promise<BluetoothDevice | null> {
   const bt = typeof navigator !== 'undefined' ? (navigator.bluetooth as Bluetooth & { getDevices?: () => Promise<BluetoothDevice[]> }) : undefined;
   if (!bt?.getDevices) return null;
@@ -65,10 +65,6 @@ export async function knownDevice(): Promise<BluetoothDevice | null> {
   }
 }
 
-/**
- * Resolve true when the device's advertisement is received, false after `timeoutMs` or when the
- * browser has no watchAdvertisements() (then the caller just tries to connect anyway).
- */
 export const BLUETOOTH_OFF = 'Bluetooth seems to be off. Turn it on and try again.';
 
 /**
@@ -85,6 +81,10 @@ export async function bluetoothState(): Promise<'on' | 'off' | 'unknown'> {
   }
 }
 
+/**
+ * Resolve true when the device's advertisement is received, false after `timeoutMs` or when the
+ * browser has no watchAdvertisements() (then the caller just tries to connect anyway).
+ */
 export async function waitForAdvertisement(device: BluetoothDevice, timeoutMs: number): Promise<boolean> {
   const d = device as BluetoothDevice & { watchAdvertisements?: (o?: { signal?: AbortSignal }) => Promise<void> };
   if (!d.watchAdvertisements) return false;

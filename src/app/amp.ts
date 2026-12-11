@@ -15,8 +15,6 @@ import { applyPush, applySysInfo, applyTargetInfo, gainSteps, wantsAux, type Amp
 export const NAME_PREFIXES = ['wuzhi', 'Wuzhi', 'ZK', 'JL'];
 /** User EQ range. The vendor app offers ±12 dB (its EQ readback is dB + 12, §12.4); ±8 is tested on the amp, ±12 not yet [I]. */
 export const EQ_GAIN_LIMIT = 12;
-/** How often to re-read target info, to notice a phone connecting or leaving (nothing is pushed for that on AUX). */
-
 export type Status = 'disconnected' | 'connecting' | 'connected';
 
 export interface ActivityEntry {
@@ -128,12 +126,18 @@ export class Amp {
     // A second connect would build a second client on the same GATT link and a second poll timer.
     if (this.status !== 'disconnected') return;
     if (!this.device) throw new Error('no device chosen');
-    if ((await bluetoothState()) === 'off') throw new Error(BLUETOOTH_OFF);
-    // A device object kept from an earlier connection can go stale (seen on Android: "no longer
-    // in range" until the page was reloaded). The browser's own list hands out a fresh one.
-    const fresh = await knownDevice();
-    if (fresh && fresh.id === this.device.id) this.device = fresh;
+    // Set before the first await, so a second call during the checks below is turned away.
     this.setStatus('connecting');
+    try {
+      if ((await bluetoothState()) === 'off') throw new Error(BLUETOOTH_OFF);
+      // A device object kept from an earlier connection can go stale (seen on Android: "no longer
+      // in range" until the page was reloaded). The browser's own list hands out a fresh one.
+      const fresh = await knownDevice();
+      if (fresh && fresh.id === this.device.id) this.device = fresh;
+    } catch (e) {
+      this.setStatus('disconnected');
+      throw e;
+    }
     setStayDisconnected(false);
     this.deviceName = this.device.name ?? 'Amp';
     const t = new BleTransport(this.device, {
@@ -405,8 +409,8 @@ export class Amp {
       this.log(`Muted (gain was ${this.unmuteTo})`);
       return;
     }
-    this.unmuteTo = from;
     await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(0))));
+    this.unmuteTo = from; // only after the write: a failed mute must leave no unmute target behind
     this.state = { ...this.state, volume: 0 };
     this.log(`Muted (gain was ${from})`);
     this.changed();
@@ -441,7 +445,7 @@ export class Amp {
   }
 
   // ---------- EQ ----------
-  /** Preset (mode 0–5): the amp fills in its own curve. User (6): our gains, ±8 dB. Skips if already set. */
+  /** Preset (mode 0–5): the amp fills in its own curve. User (6): our gains, ±EQ_GAIN_LIMIT dB. Skips if already set. */
   async setEq(mode: number, gains?: number[], force = false): Promise<void> {
     const g = (gains ?? this.state.eq?.gains ?? Array(10).fill(0)).map((v) =>
       Math.max(-EQ_GAIN_LIMIT, Math.min(EQ_GAIN_LIMIT, Math.round(v))),

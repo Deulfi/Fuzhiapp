@@ -4,7 +4,7 @@
  */
 import { Op } from '../protocol/frame';
 import type { Frame } from '../protocol/codec';
-import { parseSysInfo, parseTargetInfo, FunctionId, type PublicSysInfo } from '../protocol/info';
+import { functionsInMask, parseSysInfo, parseTargetInfo, FunctionId, type PublicSysInfo } from '../protocol/info';
 import { splitWuzhi, WuzhiCmd } from '../protocol/wuzhi';
 
 export type Source = 'bluetooth' | 'aux' | 'idle' | 'other';
@@ -58,11 +58,7 @@ export function applyTargetInfo(s: AmpState, payload: Uint8Array): AmpState {
   }
   if (t.edr) out.a2dp = t.edr.status === 1;
   if (t.currentFunction !== undefined) out.source = sourceFromFunction(t.currentFunction);
-  if (t.functionMask !== undefined) {
-    const fns: number[] = [];
-    for (let i = 0; i < 32; i++) if (t.functionMask & (1 << i)) fns.push(i);
-    out.functions = fns;
-  }
+  if (t.functionMask !== undefined) out.functions = functionsInMask(t.functionMask);
   return out;
 }
 

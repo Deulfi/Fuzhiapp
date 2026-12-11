@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFrame } from '../src/protocol/codec';
 import { fromHex } from '../src/protocol/hex';
-import { applyPush, applySysInfo, gainSteps, sourceFromPush, wantsAux } from '../src/app/state';
+import { applyPush, applySysInfo, applyTargetInfo, gainSteps, sourceFromPush, wantsAux } from '../src/app/state';
 
 const push = (hex: string) => decodeFrame(fromHex(hex))!;
 
@@ -12,6 +12,11 @@ describe('app state from amp frames (captured on the ZK-502MT)', () => {
     );
     const s = applySysInfo({}, f.payload);
     expect(s).toMatchObject({ volume: 28, auxInserted: true, source: 'aux', eq: { mode: 6, gains: [8, -8, 0, 0, 0, 8, 0, 0, 0, -8] } });
+  });
+  it('lists the functions from the target-info mask, with the current one as source', () => {
+    // type 4: mask 0x0000000B (Bluetooth, Music, AUX), current function 3
+    const s = applyTargetInfo({}, fromHex('06 04 00 00 00 0b 03'));
+    expect(s).toMatchObject({ functions: [0, 1, 3], source: 'aux' });
   });
   it('follows source pushes, including idle', () => {
     expect(applyPush({}, push('fe dc ba c0 ff 00 06 d5 aa 02 21 01 55 ef')).state.source).toBe('bluetooth');

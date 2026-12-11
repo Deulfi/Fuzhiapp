@@ -12,7 +12,6 @@ import {
   describeTargetInfo,
   eqName,
   functionName,
-  functionsInMask,
   parseSysInfo,
   parseTargetInfo,
 } from '../protocol/info';
@@ -561,7 +560,9 @@ function onReply(f: Frame) {
   if (f.opcode === Op.GetSysInfo && f.status === 0) trackOnline(f.payload);
   try {
     if (f.opcode === Op.GetTargetInfo && f.status === 0) {
+      const before = ampState.functions;
       ampState = applyTargetInfo(ampState, f.payload);
+      trackFunctions(before, ampState.functions);
       // every poll repeats the same TLVs: keep each distinct one once
       const key = (t: IdTlv) => `${t.type}:${toHex(t.data)}`;
       const seen = new Set(privateTlvs.map(key));
@@ -578,7 +579,6 @@ function onReply(f: Frame) {
   try {
     if (f.opcode === Op.GetTargetInfo && f.status === 0) {
       const t = parseTargetInfo(f.payload);
-      renderSources(t.functionMask);
       if (t.power) {
         deviceMaxVolume = t.power.maxVolume;
         renderCap();
@@ -605,11 +605,22 @@ function onReply(f: Frame) {
   renderStatus();
 }
 
-function renderSources(mask: number | undefined) {
+/**
+ * The function list from target info: log it once per connection and whenever it changes, and
+ * rebuild the extra source buttons only then (every poll repeats the same list).
+ */
+function trackFunctions(before: number[] | undefined, now: number[] | undefined) {
+  if (!now || (before && before.join() === now.join())) return;
+  const names = (fns: number[]) => fns.map(functionName).join(', ');
+  if (before) log('NOTE', `functions changed: [${names(before)}] → [${names(now)}]`);
+  else log('INFO', `functions listed by the amp: [${names(now)}]`);
+  renderSources(now);
+}
+
+function renderSources(fns: number[]) {
   const box = $('source-other');
   box.replaceChildren();
-  if (mask === undefined) return;
-  for (const fn of functionsInMask(mask)) {
+  for (const fn of fns) {
     // Bluetooth and AUX have their own buttons; source switch is defined for 0–4 (spec §6.5)
     if (fn > 4 || fn === FunctionId.Bluetooth || fn === FunctionId.Aux) continue;
     const b = document.createElement('button');
