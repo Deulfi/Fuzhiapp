@@ -11,6 +11,7 @@
 | `tests/test_protocol.cpp` | Host tests for the protocol core. |
 | `firmware/wuzhi-amp-lean.yaml`, `firmware/wuzhi-amp-web.yaml` | Configs of the public firmware files (Home Assistant only, and with the control page). |
 | `wuzhi-amp.yaml` | Example config using the local component. |
+| `wuzhi-amp-c6-zigbee.yaml` | ESP32-C6 Zigbee config, not part of CI or releases. |
 | `secrets.example.yaml` | Template for `secrets.yaml`. |
 | `.github/workflows/esphome-firmware.yml` | Builds the firmware files and releases. |
 

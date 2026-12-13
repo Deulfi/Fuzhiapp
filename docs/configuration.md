@@ -121,7 +121,7 @@ switch:
 
 ## Amp power relay and button
 
-Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both on GPIO4 (relay) and GPIO5 (button); change them with substitutions. GPIO4 and GPIO5 are free on the ESP32-C3, the ESP32-S3 and the original ESP32 (GPIO5 is a boot strapping pin on the original ESP32, which is fine for a button with a pull-up).
+Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both on GPIO4 (relay) and GPIO5 (button); change them with substitutions. GPIO4 and GPIO5 are free on the ESP32-C3, the ESP32-S3 and the original ESP32 (GPIO5 is a boot strapping pin on the original ESP32, which is fine for a button with a pull-up). The ESP32-C6 needs other pins, see [c6-zigbee.md](c6-zigbee.md).
 
 ```yaml
 substitutions:
@@ -204,6 +204,18 @@ binary_sensor:
 - Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so a board without a relay works as before.
 - Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
 - The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
+
+### MOSFET instead of a relay
+
+No config change is needed: the pin stays high for as long as Amp power is on. Keep `power_relay_inverted: "false"` if a high signal switches the amp on.
+
+- **Switch the plus line (high side), not the minus line.** Many cheap MOSFET boards and a bare N-channel MOSFET switch the minus line. The amp's ground is also connected through the AUX cable, so with the minus line cut, the amp's supply current can flow back through the AUX cable and the player or PC. That can keep the amp on or damage something.
+- That includes the common mini modules with three pads (source, drain, gate) and an N-channel MOSFET such as the HYG038N03. They also need about 5 V at the gate; 3.3 V from the board isn't reliably enough.
+- A P-channel MOSFET on the plus line needs a small driver transistor, because 3.3 V can't switch it off at 9-24 V. Its gate also needs protection: most allow only 20 V between gate and source. A ready-made high-side switch board or chip avoids both.
+- Size it for the amp's supply voltage and at least its adapter's current, with headroom for the inrush into the amp's capacitors.
+- Put a 10 kOhm resistor from the control pin to GND, so the amp stays off while the board boots.
+- The board itself must be powered from before the switch.
+- The pin drops while the board restarts, also after an update, so the amp loses power for a moment. A relay does the same.
 
 ## Source
 

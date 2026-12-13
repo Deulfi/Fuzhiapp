@@ -1,36 +1,45 @@
-# Wuzhi Amp Bridge (ESP32 + ESPHome)
+# ESP32 bridge for Wuzhi amplifiers
 
-A small ESP32 board running ESPHome that stays connected to a Wuzhi ZK-502MT amp over Bluetooth LE and makes it available to Home Assistant over Wi-Fi. It can also serve a control page of its own. Tested on an ESP32-C3 Super Mini, which costs only a few euros.
+Firmware for a small ESP32 board that stays connected to a Wuzhi Bluetooth amplifier and adds it to Home Assistant. It can also run without Home Assistant, with a control page on the board itself. Built with ESPHome, tested with the ZK-502MT.
 
-This branch holds only the bridge. The web app, the protocol docs and the protocol logger are on [`main`](https://github.com/Deulfi/Fuzhiapp). The bridge is a C++ port of the web app's protocol code and follows the same safety rules. Clean-room (written from the project's own notes and tests, no vendor code), MIT licence.
+If you only want to control the amp from a phone or computer, use the [web app](https://github.com/Deulfi/Fuzhiapp). It needs no extra hardware. Its README also says [which amps work](https://github.com/Deulfi/Fuzhiapp#compatibility).
 
-## What it does
+## What you can control
 
-- **Controls:** gain (capped, changed in steps of 1) with up/down buttons and mute, source (Bluetooth/AUX), EQ preset and the 10 User EQ bands, beep (the amp's startup and connect/disconnect sounds) and its volume, disconnecting the phone's audio.
-- **AUX priority:** goes back to AUX when the amp leaves it while a cable is in, also right after connecting.
-- **Status:** AUX cable, Bluetooth audio, amp connected, amp firmware and protocol version.
-- **Connection:** connect, disconnect, auto-connect, forget amp.
-- **Amp power (optional hardware):** a relay that powers the amp and a push button or touch module that toggles it.
+- Source, gain, mute, EQ presets and the 10 EQ bands (the EQ only affects Bluetooth audio)
+- AUX priority: the amp starts on Bluetooth and jumps back to it when a phone connects. With this on, the bridge puts it back on AUX as long as a cable is plugged in
+- The amp's beeps and their volume
+- Disconnecting the phone
+- The amp's power, if you add a relay. You can also connect a push button for it
 
-All entities are tested on a ZK-502MT. [docs/configuration.md](docs/configuration.md) explains each one.
+There are also sensors for the AUX cable, Bluetooth audio and the connection to the amp. Gain goes up in small steps, so the volume never jumps.
 
-## One connection only
+## Install
 
-The amp accepts one control connection. While the bridge holds it, the web app and the vendor app can't connect, and the other way round. Bluetooth audio from your phone isn't affected. To use one of the apps, press Disconnect or power the board off; press Connect to take the amp back.
+You need an ESP32-C3 board (the "Super Mini" is a cheap one), a USB data cable, and a computer with Chrome or Edge.
 
-## Getting started
+1. Download a file from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest): `wuzhi-amp-lean-factory.bin` for Home Assistant, or `wuzhi-amp-web-factory.bin` if you want the control page.
+2. Plug in the board, open https://web.esphome.io, click Connect and pick the board. Then click Install and select the file.
+3. Choose your Wi-Fi and enter the password when asked.
+4. Put the board within a few metres of the amp. Turn the amp on and close other apps that control it. The board finds it by itself.
+5. In Home Assistant, go to Settings, Devices and services, and click Configure on the discovered bridge. Without Home Assistant, open `http://wuzhi-amp-bridge-xxxxxx.local`. Your router's device list shows the exact name.
 
-| Way | For | Guide |
-|---|---|---|
-| Ready-made firmware file | Simplest: flash from the browser, nothing to configure | [install-firmware-file.md](docs/install-firmware-file.md) |
-| ESPHome Device Builder | You already run ESPHome and want to edit the config | [install-device-builder.md](docs/install-device-builder.md) |
-| ESPHome command line | Build and flash from your own PC | [install-command-line.md](docs/install-command-line.md) |
+The [install guide](docs/install-firmware-file.md) has more detail, including updates and using several amps.
 
-You need an ESP32 board with Bluetooth LE, a USB data cable, and the amp within a few metres of the board. The ready-made firmware files ([latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest)) are for the ESP32-C3; other ESP32 boards need your own build.
+If you already use ESPHome, or have a different ESP32 board with Bluetooth LE, build the firmware yourself from [`wuzhi-amp.yaml`](wuzhi-amp.yaml), with the [Device Builder](docs/install-device-builder.md) or on the [command line](docs/install-command-line.md).
 
-## More
+## Good to know
 
-- [configuration.md](docs/configuration.md): every option and entity, with YAML.
-- [how-it-works.md](docs/how-it-works.md): connection sequence, what is sent when, safety rules, the amp's quirks.
-- [troubleshooting.md](docs/troubleshooting.md): common problems and fixes.
-- [development.md](docs/development.md): file layout, host tests, building, releases.
+Only one thing can control the amp at a time. While the bridge is connected, the web app and the official app can't find it. Press Disconnect to free the amp and Connect to take it back. Playing music over Bluetooth isn't affected.
+
+The bridge looks for an amp whose name starts with "wuzhi". If yours is called something else, rename it in the web app, or set `name_prefix` in your own build.
+
+## Documentation
+
+- [configuration.md](docs/configuration.md): all entities and options, wiring a relay and button
+- [c6-zigbee.md](docs/c6-zigbee.md): ESP32-C6 over Zigbee instead of Wi-Fi (not yet tested)
+- [troubleshooting.md](docs/troubleshooting.md): common problems and fixes
+- [how-it-works.md](docs/how-it-works.md): what the bridge sends to the amp and when
+- [development.md](docs/development.md): code layout, tests, building, releases
+
+Written without code from the official app. Not affiliated with Wuzhi or Jieli. [MIT license](LICENSE)
