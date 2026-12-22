@@ -1,6 +1,4 @@
-// Host tests for the protocol core. Build and run (any C++17 compiler):
-//   g++ -std=c++17 -Wall -Wextra -I../components/wuzhi_amp test_protocol.cpp ../components/wuzhi_amp/wuzhi_protocol.cpp -o build/test_protocol
-//   build/test_protocol
+// Tests for the protocol core, run on a PC. How to build them: docs/development.md, "Host tests".
 // Vectors come from docs/PROTOCOL.md §3 and §4. Test data uses made-up addresses and IDs.
 #include <algorithm>
 #include <cstdio>
@@ -107,7 +105,6 @@ static void test_reassembler() {
     CHECK_EQ_STR(to_hex(ack_for(got[1])), "fe dc ba 00 21 00 02 00 05 ef");
   }
   CHECK(r.pending() == 0);
-  CHECK(r.discarded() == 3);
 
   // false start: SOF with a bad end byte, then a real frame
   FrameReassembler r2;
@@ -144,6 +141,7 @@ static void test_target_info() {
   TargetInfo t;
   CHECK(parse_target_info(fake_target_info(), t));
   CHECK(t.has_protocol_version && t.protocol_version == 0x21);
+  CHECK_EQ_STR(t.protocol(), "2.1");
   CHECK(t.has_power && t.volume == 20 && t.max_volume == 30);
   CHECK(t.has_edr && t.edr_status == 1);
   CHECK(t.has_functions && t.function_mask == 0x0b && t.current_function == 0);
@@ -151,18 +149,28 @@ static void test_target_info() {
                "proto 2.1; vol 20/30; flags 0x0; A2DP connected; functions [Bluetooth, Music (USB/SD), AUX]; "
                "current Bluetooth; types [0 1 2 3 4 6 b]");
 
-  std::string redacted;
-  for (auto &l : describe_tlvs(t, false)) redacted += l + "\n";
+  auto dump = [](const TargetInfo &info, bool include_private) {
+    std::string s;
+    for (auto &l : describe_tlvs(info, include_private)) s += l + "\n";
+    return s;
+  };
+  std::string redacted = dump(t, false);
   CHECK(redacted.find("a1 b2") == std::string::npos);
   CHECK(redacted.find("TESTID") == std::string::npos);
   CHECK(redacted.find("xx xx xx xx xx xx 2d 01 (address redacted)") != std::string::npos);
   CHECK(redacted.find("01 + ASCII ID string, 17 chars (redacted)") != std::string::npos);
   CHECK(redacted.find("type 0x0b (auth key), 0 bytes: (empty)") != std::string::npos);
 
-  std::string full;
-  for (auto &l : describe_tlvs(t, true)) full += l + "\n";
+  std::string full = dump(t, true);
   CHECK(full.find("a1 b2 c3 d4 e5 f6") != std::string::npos);
   CHECK(full.find("\"TESTID-1234567890\"") != std::string::npos);
+
+  // Addresses are masked at any length: a short type 2, a full and a short type 17.
+  TargetInfo odd;
+  CHECK(parse_target_info(from_hex("04 02 a1 b2 c3  08 11 00 a1 b2 c3 d4 e5 f6  04 11 00 a1 b2"), odd));
+  CHECK(odd.tlvs.size() == 3 && !odd.has_edr);
+  CHECK(dump(odd, false).find("a1") == std::string::npos);
+  CHECK(dump(odd, true).find("a1 b2 c3 d4 e5 f6") != std::string::npos);
 
   TargetInfo bad;
   Bytes truncated = from_hex("05 01 32 14");
@@ -231,9 +239,15 @@ static void test_gain() {
   CHECK(set_gain_payload(-1, 40).empty());
   CHECK(set_gain_payload(30, 41).empty());  // cap itself out of range
   CHECK(!set_gain_payload(0, 0).empty());
-  CHECK(next_gain_step(10, 15) == 11);
-  CHECK(next_gain_step(10, 5) == 9);
-  CHECK(next_gain_step(7, 7) == 7);
+  CHECK(next_gain_step(10, 15, 20) == 11);
+  CHECK(next_gain_step(10, 5, 20) == 9);
+  CHECK(next_gain_step(7, 7, 20) == 7);
+  CHECK(next_gain_step(20, 20, 20) == 20);
+  // From above the cap (set elsewhere): straight down to it, wherever the target is.
+  CHECK(next_gain_step(35, 10, 20) == 20);
+  CHECK(next_gain_step(35, 20, 20) == 20);
+  CHECK(next_gain_step(21, 0, 20) == 20);
+  CHECK(next_gain_step(20, 10, 20) == 19);
   CHECK_EQ_STR(to_hex(sys_info_public_all_payload()), "ff 00 00 ff f7");
 }
 

@@ -183,7 +183,7 @@ switch:
     beep:
       name: Beep
   # Amp power relay. Starts off; on_boot then sets it as "Amp power after restart" says
-  # (default: last state, on the first time, so a bridge without a relay behaves as before).
+  # (default: last state; on the first time, so the bridge also works without a relay).
   # Off: the bridge disconnects and stops scanning (wuzhi_amp power_switch).
   - platform: gpio
     id: amp_power

@@ -1,6 +1,6 @@
 """ESPHome external component: BLE bridge to a Wuzhi ZK-502MT amp.
 
-Protocol: Jieli RCSP over BLE (docs/PROTOCOL.md in the Fuzhiapp repo).
+Protocol: Jieli RCSP over BLE (docs/PROTOCOL.md on the main branch).
 """
 
 import esphome.codegen as cg
@@ -9,7 +9,6 @@ import esphome.config_validation as cv
 from esphome.const import CONF_ID
 
 DEPENDENCIES = ["ble_client"]
-CODEOWNERS = []
 
 CONF_WUZHI_AMP_ID = "wuzhi_amp_id"
 CONF_LOG_PRIVATE = "log_private"

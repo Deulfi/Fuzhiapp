@@ -54,13 +54,7 @@ CONFIG_SCHEMA = cv.Schema(
 
 async def to_code(config):
     amp = await cg.get_variable(config[CONF_WUZHI_AMP_ID])
-    if conf := config.get(CONF_FORGET_AMP):
-        b = await button.new_button(conf)
-        await cg.register_parented(b, amp)
-    if conf := config.get(CONF_DISCONNECT_PHONE):
-        b = await button.new_button(conf)
-        await cg.register_parented(b, amp)
-    for key in (CONF_CONNECT, CONF_DISCONNECT):
+    for key in (CONF_FORGET_AMP, CONF_DISCONNECT_PHONE, CONF_CONNECT, CONF_DISCONNECT):
         if conf := config.get(key):
             b = await button.new_button(conf)
             await cg.register_parented(b, amp)
@@ -69,3 +63,4 @@ async def to_code(config):
             b = await button.new_button(conf)
             await cg.register_parented(b, amp)
             cg.add(b.set_delta(delta))
+            cg.add(amp.set_gain_buttons(True))

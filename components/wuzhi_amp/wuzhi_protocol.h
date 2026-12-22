@@ -19,17 +19,17 @@ inline std::string to_hex(const Bytes &b) { return to_hex(b.data(), b.size()); }
 
 extern const uint8_t DEFAULT_LINK_KEY[16];
 extern const uint8_t FIXED_ADDR[6];
-extern const uint8_t AUTH_PASS[5];
+extern const uint8_t AUTH_PASS[5];  // 02 "pass"
 
-enum AuthMsg : uint8_t { AUTH_CHALLENGE = 0x00, AUTH_RESPONSE = 0x01, AUTH_RESULT = 0x02 };
+enum AuthMsg : uint8_t { AUTH_CHALLENGE = 0x00, AUTH_RESPONSE = 0x01 };
 
 // Bluetooth E1 (SAFER+), full 16-byte output.
 void e1(const uint8_t key[16], const uint8_t rand[16], const uint8_t addr6[6], uint8_t out[16]);
 
 // 00 || random16
 Bytes auth_challenge(const uint8_t random16[16]);
-// 01 || E1(key, challenge16, FIXED_ADDR)
-Bytes auth_response(const uint8_t challenge16[16], const uint8_t key[16] = DEFAULT_LINK_KEY);
+// 01 || E1(DEFAULT_LINK_KEY, challenge16, FIXED_ADDR)
+Bytes auth_response(const uint8_t challenge16[16]);
 
 // Non-blocking 5-step handshake (src/protocol/handshake.ts). The caller sends what
 // begin()/feed() return and enforces the per-step timeout.
@@ -56,7 +56,7 @@ class AuthSession {
   bool done() const { return state_ == DONE; }
   bool failed() const { return state_ == FAILED; }
   const std::string &error() const { return error_; }
-  // 1..5: the step the session is waiting for (for timeout messages).
+  // The step the session is waiting for, for timeout messages: 2, 4 or 5 (0 = none).
   int waiting_step() const;
 
  private:
@@ -88,8 +88,8 @@ constexpr uint8_t DISCONNECT_CLASSIC = 0x06;
 }  // namespace op
 
 Bytes encode_raw(uint8_t flags, uint8_t opcode, const Bytes &params);
-// Host command: params = sn || payload, flags C0 (or 80 without expect-response).
-Bytes encode_command(uint8_t opcode, uint8_t sn, const Bytes &payload, bool expect_response = true);
+// Host command that wants a reply: flags C0, params = sn || payload.
+Bytes encode_command(uint8_t opcode, uint8_t sn, const Bytes &payload);
 
 struct Frame {
   uint8_t flags{0};
@@ -112,19 +112,13 @@ Bytes ack_for(const Frame &f);
 // notification may carry several frames (src/protocol/codec.ts).
 class FrameReassembler {
  public:
-  explicit FrameReassembler(size_t max_param_len = 2048) : max_param_len_(max_param_len) {}
-  void reset() { buf_.clear(); discarded_ = 0; }
+  void reset() { buf_.clear(); }
   // Returns every frame completed by this chunk, in order.
   std::vector<Frame> push(const uint8_t *data, size_t len);
   size_t pending() const { return buf_.size(); }
-  // Bytes thrown away since the last reset (garbage, false frame starts).
-  size_t discarded() const { return discarded_; }
 
  private:
-  void drop_front(size_t n);
   Bytes buf_;
-  size_t max_param_len_;
-  size_t discarded_{0};
 };
 
 // --------------------------------------------------- GetTargetInfo (§5) ---
@@ -144,14 +138,15 @@ struct TargetInfo {
   bool has_protocol_version{false};
   uint8_t protocol_version{0};  // type 0, nibbles hi.lo
   bool has_power{false};        // type 1: battery, volume, max volume, flags
-  uint8_t battery{0}, volume{0}, max_volume{0}, power_flags{0};
+  uint8_t volume{0}, max_volume{0}, power_flags{0};
   bool has_edr{false};  // type 2: 6-byte address, profile, status (status 1 = A2DP connected)
-  uint8_t edr_profile{0}, edr_status{0};
+  uint8_t edr_status{0};
   bool has_functions{false};  // type 4: BE32 function mask + current function
   uint32_t function_mask{0};
   bool has_current_function{false};
   uint8_t current_function{0};
   std::vector<Tlv> tlvs;
+  std::string protocol() const;  // "2.1"
 };
 
 bool parse_target_info(const Bytes &payload, TargetInfo &out);
@@ -162,7 +157,7 @@ const char *function_name(uint8_t fn);
 // address or ID string.
 std::string describe_target_info(const TargetInfo &t);
 
-// One line per TLV: "type 0x02 (EDR address): xx xx xx xx xx xx 2d 01".
+// One line per TLV: "type 0x02 (EDR address), 8 bytes: xx xx xx xx xx xx 2d 01 (address redacted)".
 // Unless include_private is set, the EDR address (type 2), the serial-like part of the
 // platform string (type 3) and the BLE address (type 17) are masked.
 std::vector<std::string> describe_tlvs(const TargetInfo &t, bool include_private);
@@ -181,8 +176,10 @@ constexpr int GAIN_LIMIT_MAX = 40;  // highest cap a user can configure, like th
 // (or the cap is above GAIN_LIMIT_MAX), so a refused value can never reach the amp.
 Bytes set_gain_payload(int value, int cap);
 
-// One step from `from` toward `to` (gainSteps() in src/app/state.ts). Returns `from` if equal.
-int next_gain_step(int from, int to);
+// The next value to send on the way from `from` to `to`: one step of 1. From above the cap (set
+// elsewhere, e.g. in the vendor app) it goes straight down to the cap, since any step up there
+// would itself be above the cap.
+int next_gain_step(int from, int to, int cap);
 
 struct SysInfo {
   uint8_t function{0};
@@ -209,7 +206,7 @@ enum class Source : uint8_t { UNKNOWN, BLUETOOTH, AUX, IDLE, OTHER };
 const char *source_name(Source s);
 // GetSysInfo attr 6 / TargetInfo type 4 current function / 0x09 function byte: 0 BT, 3 AUX.
 Source source_from_function(uint8_t fn);
-// Wuzhi push AA 02 21 xx 55 [obs]: 01 BT, 03 AUX, 05 idle.
+// Wuzhi push AA 02 21 xx 55: 01 BT, 03 AUX, 05 idle.
 Source source_from_push(uint8_t v);
 
 namespace function_id {
@@ -239,7 +236,7 @@ constexpr int BEEP_VOLUME_MAX = 30;
 struct ModelInfo {
   std::string product;   // "002" on the ZK-502MT
   std::string revision;  // "010"
-  std::string build;     // "2203", possibly a build date [I]
+  std::string build;     // "2203", possibly a build date
   // "V" + product + "." + revision without leading zeros: "V002.10", as the vendor app shows it.
   std::string firmware() const;
 };

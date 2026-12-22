@@ -58,7 +58,7 @@ If your Device Builder runs on the same PC, or is reached over HTTPS, Install, t
 Close the web app and the vendor app. Open Logs for the device in the Device Builder. Within a few seconds you should see:
 
 ```
-[I][wuzhi_amp]: Found amp "wuzhi APP", RSSI -63; stored (address not logged)
+[I][wuzhi_amp]: Found amp "Wuzhiapp APP", RSSI -63; stored (address not logged)
 [I][wuzhi_amp]: Connected to amp, discovering services
 [I][wuzhi_amp]: Authenticated with amp
 [I][wuzhi_amp]: Target info: proto 2.1; vol 20/30; ...

@@ -5,9 +5,9 @@
 #include <esp_gattc_api.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <strings.h>
 
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -25,28 +25,30 @@ static const uint16_t WRITE_CHAR_UUID = 0xAE01;   // write without response only
 static const uint16_t NOTIFY_CHAR_UUID = 0xAE02;
 static const size_t CHUNK = 20;                   // the PWA also writes 20-byte chunks
 static const uint32_t AUTH_STEP_TIMEOUT_MS = 2000;  // spec §4: 2 s per step
-// The spec allows 3 attempts, but the amp ignores a second challenge on the same link
-// (OPEN_QUESTIONS T7). So: one attempt per connection, then reconnect.
-static const uint8_t AUTH_MAX_ATTEMPTS = 1;
+static const uint32_t REPLY_TIMEOUT_MS = 2000;
 static const uint32_t CCCD_FALLBACK_MS = 1000;
 static const uint32_t PAIR_TIMEOUT_MS = 15000;
 static const uint32_t BACKOFF_MIN_MS = 30000;
 static const uint32_t BACKOFF_MAX_MS = 600000;
 static const uint32_t GAIN_STEP_MS = 120;  // one step of 1 every 120 ms, like the PWA
-// Mute and unmute: still steps of 1 upwards, but each one right after the amp confirms the
-// last (one write in flight at a time), so 0 -> 20 takes well under a second.
-static const uint32_t GAIN_FAST_STEP_MS = 0;
 // Bluetooth audio (TargetInfo type 2 status) has no push; re-read it this often while the
 // sensor is configured. Read-only.
 static const uint32_t TARGET_POLL_MS = 30000;
-// Select indices (select.py SOURCE_OPTIONS / EQ_OPTIONS): the last option is display only.
-static const size_t SOURCE_NOT_CONNECTED = 3;
+// Select indices (select.py SOURCE_OPTIONS / EQ_OPTIONS). Idle and the two Not connected are display only.
+enum SourceIndex : size_t { SOURCE_BLUETOOTH, SOURCE_AUX, SOURCE_IDLE, SOURCE_NOT_CONNECTED };
 static const size_t EQ_NOT_CONNECTED = proto::EQ_MODE_COUNT;
 static const uint32_t EQ_CHECK_MS = 3000;  // the amp answers an EQ write with a push of the EQ it uses
 // AUX priority timing, DEFAULT_TIMING in src/app/timing.ts
 static const uint32_t PRIORITY_GAP_MS = 2000;
 static const uint32_t PRIORITY_RECHECK_MS = 2500;
-static const uint8_t PRIORITY_MAX_PER_MINUTE = 6;
+static const uint32_t DROP_CHECK_MS = 750;  // between checks that the phone is gone
+
+// Timers hold the millis() value they fire at; 0 = not set.
+static uint32_t in_ms(uint32_t ms) {
+  const uint32_t at = millis() + ms;
+  return at != 0 ? at : 1;
+}
+static bool due(uint32_t at) { return at != 0 && static_cast<int32_t>(millis() - at) >= 0; }
 
 void WuzhiAmp::setup() {
   // ble_client's mac_address 00:00:00:00:00:00 means: find the amp automatically.
@@ -62,11 +64,7 @@ void WuzhiAmp::setup() {
       ESP_LOGI(TAG, "No amp stored; looking for one named \"%s...\"", this->name_prefix_.c_str());
     }
   }
-  this->publish_gain_();  // unknown until the amp reports it
-  this->publish_connected_(false);
-  this->publish_source_();  // "Not connected"
-  this->publish_eq_();
-  this->publish_beep_();
+  this->reset_link_();  // every entity starts as unknown or "Not connected"
 #ifdef USE_SWITCH
   if (this->auto_connect_switch_ != nullptr) {
     auto initial = this->auto_connect_switch_->get_initial_state_with_restore_mode();
@@ -80,20 +78,17 @@ void WuzhiAmp::setup() {
     this->power_switch_->add_on_state_callback([this](bool on) { this->set_amp_power(on); });
     if (!this->powered_) ESP_LOGI(TAG, "Amp power is off: not connecting");
   }
-#endif
-  this->update_auto_connect_();
-  // The BLE tracker is set up after this component: stop its scan on the first loop.
-  if (!this->powered_) this->defer([this]() {
-    if (!this->powered_) this->set_scanning_(false);
-  });
-#ifdef USE_SWITCH
-  this->publish_mute_();
   if (this->aux_priority_switch_ != nullptr) {
     auto initial = this->aux_priority_switch_->get_initial_state_with_restore_mode();
     this->aux_priority_ = initial.has_value() && *initial;
     this->aux_priority_switch_->publish_state(this->aux_priority_);
   }
 #endif
+  this->update_auto_connect_();
+  // The BLE tracker is set up after this component: stop its scan on the first loop.
+  this->defer([this]() {
+    if (!this->powered_) this->set_scanning_(false);
+  });
 }
 
 void WuzhiAmp::dump_config() {
@@ -115,10 +110,8 @@ void WuzhiAmp::dump_config() {
 
 void WuzhiAmp::reset_link_() {
   this->link_ = Link::DISCONNECTED;
-  this->write_handle_ = 0;
   this->notify_handle_ = 0;
   this->auth_ = proto::AuthSession();
-  this->auth_attempt_ = 0;
   this->auth_step_deadline_ = 0;
   this->cccd_fallback_at_ = 0;
   this->auth_start_at_ = 0;
@@ -129,13 +122,11 @@ void WuzhiAmp::reset_link_() {
   this->gain_current_ = -1;
   this->gain_target_ = -1;
   this->gain_in_flight_ = false;
-  this->gain_next_at_ = 0;
-  this->publish_gain_();
   this->source_ = proto::Source::UNKNOWN;
   this->aux_cable_ = -1;
   this->bt_audio_ = -1;
   this->source_in_flight_ = false;
-  this->target_info_logged_ = false;
+  this->target_info_seen_ = false;
   this->next_target_poll_at_ = 0;
   this->eq_mode_ = -1;
   this->eq_sent_mode_ = -1;
@@ -149,7 +140,7 @@ void WuzhiAmp::reset_link_() {
   this->drop_ = Drop::IDLE;
   this->drop_waiting_ = false;
   this->muted_ = false;  // gain is unknown until the next connection
-  this->gain_before_mute_ = -1;
+  this->publish_gain_();
   this->publish_mute_();
   this->publish_source_();
   this->publish_eq_();
@@ -176,7 +167,7 @@ void WuzhiAmp::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gat
         ESP_LOGI(TAG, "Auto-connect is off: not reconnecting");
         this->session_wanted_ = false;
       }
-      if (this->reconnect_at_ == 0) this->update_auto_connect_();
+      this->update_auto_connect_();
       break;
     }
 
@@ -187,22 +178,23 @@ void WuzhiAmp::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gat
                                                     espbt::ESPBTUUID::from_uint16(NOTIFY_CHAR_UUID));
       if (wr == nullptr || nt == nullptr) {
         ESP_LOGE(TAG, "Service AE00 with AE01/AE02 not found. Is this the amp?");
+        this->fail_and_back_off_();
         break;
       }
       this->write_handle_ = wr->handle;
       this->notify_handle_ = nt->handle;
       ESP_LOGD(TAG, "AE01 handle 0x%04x properties 0x%02x, AE02 handle 0x%04x properties 0x%02x", wr->handle,
                wr->properties, nt->handle, nt->properties);
-      // ble_client marks every node ESTABLISHED at SEARCH_CMPL and then frees its GATT cache once
-      // all nodes are established and no counted notify registration is pending. The CCCD lookup
-      // needs that cache, so: stay CONNECTED until notifications are on.
+      // ble_client frees its GATT cache once every node is ESTABLISHED and no counted notify
+      // registration is pending. The CCCD lookup needs that cache, so: stay CONNECTED until
+      // notifications are on.
       this->node_state = espbt::ClientState::CONNECTED;
       if (this->pair_) {
         // Optional: the ZK-502MT also works without it. With a stored bond this just
         // resumes encryption.
         ESP_LOGI(TAG, "Pairing / encrypting the link");
         this->link_ = Link::PAIRING;
-        this->pair_deadline_ = millis() + PAIR_TIMEOUT_MS;
+        this->pair_deadline_ = in_ms(PAIR_TIMEOUT_MS);
         auto err = this->parent()->pair();
         if (err != ESP_OK) {
           ESP_LOGE(TAG, "Starting encryption failed: %d", err);
@@ -218,11 +210,12 @@ void WuzhiAmp::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gat
       if (param->reg_for_notify.handle != this->notify_handle_) break;
       if (param->reg_for_notify.status != ESP_GATT_OK) {
         ESP_LOGE(TAG, "Notify registration failed: %d", param->reg_for_notify.status);
+        this->fail_and_back_off_();
         break;
       }
       // ble_client has now sent the CCCD write; auth starts when it is confirmed
       // (ESP_GATTC_WRITE_DESCR_EVT), or after a short fallback delay.
-      this->cccd_fallback_at_ = millis() + CCCD_FALLBACK_MS;
+      this->cccd_fallback_at_ = in_ms(CCCD_FALLBACK_MS);
       break;
 
     case ESP_GATTC_WRITE_DESCR_EVT:
@@ -232,8 +225,6 @@ void WuzhiAmp::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gat
       } else {
         ESP_LOGD(TAG, "Notifications on AE02 enabled");
       }
-      this->cccd_fallback_at_ = 0;
-      this->node_state = espbt::ClientState::ESTABLISHED;
       this->schedule_auth_();
       break;
 
@@ -256,6 +247,7 @@ void WuzhiAmp::enable_notifications_() {
   auto err = this->parent()->register_for_notify(this->notify_handle_);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "register_for_notify failed: %d", err);
+    this->fail_and_back_off_();
     return;
   }
   this->link_ = Link::DISCOVERED;
@@ -264,7 +256,6 @@ void WuzhiAmp::enable_notifications_() {
 void WuzhiAmp::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
   if (event != ESP_GAP_BLE_AUTH_CMPL_EVT || this->link_ != Link::PAIRING) return;
   if (memcmp(param->ble_security.auth_cmpl.bd_addr, this->parent()->get_remote_bda(), 6) != 0) return;
-  this->pair_deadline_ = 0;
   if (!param->ble_security.auth_cmpl.success) {
     ESP_LOGE(TAG, "Pairing failed, reason 0x%02x", param->ble_security.auth_cmpl.fail_reason);
     this->fail_and_back_off_();
@@ -275,59 +266,59 @@ void WuzhiAmp::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_pa
 }
 
 void WuzhiAmp::loop() {
-  const uint32_t now = millis();
-
-  if (this->reconnect_at_ != 0 && static_cast<int32_t>(now - this->reconnect_at_) >= 0) {
+  if (due(this->reconnect_at_)) {
     this->reconnect_at_ = 0;
     ESP_LOGI(TAG, "Back-off over, allowing reconnect");
     this->update_auto_connect_();
   }
 
-  if (this->link_ == Link::PAIRING && this->pair_deadline_ != 0 &&
-      static_cast<int32_t>(now - this->pair_deadline_) >= 0) {
-    ESP_LOGE(TAG, "Pairing timed out");
-    this->pair_deadline_ = 0;
-    this->fail_and_back_off_();
-  }
+  switch (this->link_) {
+    case Link::PAIRING:
+      if (due(this->pair_deadline_)) {
+        ESP_LOGE(TAG, "Pairing timed out");
+        this->fail_and_back_off_();
+      }
+      break;
 
-  if (this->link_ == Link::DISCOVERED && this->cccd_fallback_at_ != 0 &&
-      static_cast<int32_t>(now - this->cccd_fallback_at_) >= 0) {
-    ESP_LOGW(TAG, "No confirmation for enabling notifications, starting auth anyway");
-    this->node_state = espbt::ClientState::ESTABLISHED;
-    this->cccd_fallback_at_ = 0;
-    this->schedule_auth_();
-  }
+    case Link::DISCOVERED:
+      if (due(this->cccd_fallback_at_)) {
+        ESP_LOGW(TAG, "No confirmation for enabling notifications, starting auth anyway");
+        this->schedule_auth_();
+      }
+      if (due(this->auth_start_at_)) {
+        this->auth_start_at_ = 0;
+        this->start_auth_();
+      }
+      break;
 
-  if (this->link_ == Link::DISCOVERED && this->auth_start_at_ != 0 &&
-      static_cast<int32_t>(now - this->auth_start_at_) >= 0) {
-    this->auth_start_at_ = 0;
-    this->start_auth_();
-  }
+    case Link::AUTHENTICATING:
+      if (due(this->auth_step_deadline_)) {
+        ESP_LOGE(TAG, "auth: timeout waiting for step %d", this->auth_.waiting_step());
+        this->fail_and_back_off_();
+      }
+      break;
 
-  if (this->link_ == Link::READY) {
-    this->step_gain_();
-    if (this->drop_ != Drop::IDLE) this->drop_phone_step_();
-    if (this->priority_recheck_at_ != 0 && static_cast<int32_t>(now - this->priority_recheck_at_) >= 0) {
-      this->priority_recheck_at_ = 0;
-      this->enforce_priority_("still not on AUX");
-    }
-    if (this->needs_target_poll_() && this->next_target_poll_at_ != 0 &&
-        static_cast<int32_t>(now - this->next_target_poll_at_) >= 0) {
-      this->next_target_poll_at_ = now + TARGET_POLL_MS;
-      this->query_target_info_now_();
-    }
-  }
+    case Link::READY:
+      this->step_gain_();
+      this->drop_phone_step_();
+      if (due(this->priority_recheck_at_)) {
+        this->priority_recheck_at_ = 0;
+        this->enforce_priority_("still not on AUX");
+      }
+      if (due(this->next_target_poll_at_)) {
+        this->next_target_poll_at_ = in_ms(TARGET_POLL_MS);
+        this->query_target_info_now_();
+      }
+      break;
 
-  if (this->link_ == Link::AUTHENTICATING && this->auth_step_deadline_ != 0 &&
-      static_cast<int32_t>(now - this->auth_step_deadline_) >= 0) {
-    ESP_LOGW(TAG, "auth: timeout waiting for step %d", this->auth_.waiting_step());
-    this->start_auth_();  // next attempt, or give up
+    default:
+      break;
   }
 
   // Reply timeouts. Handlers may add new requests, so collect first.
   std::vector<Pending> expired;
   for (auto it = this->pending_.begin(); it != this->pending_.end();) {
-    if (static_cast<int32_t>(now - it->deadline) >= 0) {
+    if (due(it->deadline)) {
       expired.push_back(std::move(*it));
       it = this->pending_.erase(it);
     } else {
@@ -336,32 +327,21 @@ void WuzhiAmp::loop() {
   }
   for (auto &p : expired) {
     ESP_LOGW(TAG, "No reply to opcode 0x%02x sn %u", p.opcode, p.sn);
-    if (p.handler) p.handler(nullptr);
+    p.handler(nullptr);
   }
 }
 
 void WuzhiAmp::schedule_auth_() {
+  this->cccd_fallback_at_ = 0;
+  this->node_state = espbt::ClientState::ESTABLISHED;
   ESP_LOGD(TAG, "Starting auth in %u ms", static_cast<unsigned>(this->auth_delay_ms_));
-  this->auth_start_at_ = millis() + this->auth_delay_ms_;
-  if (this->auth_start_at_ == 0) this->auth_start_at_ = 1;
+  this->auth_start_at_ = in_ms(this->auth_delay_ms_);
 }
 
 void WuzhiAmp::start_auth_() {
-  if (this->auth_attempt_ >= AUTH_MAX_ATTEMPTS) {
-    ESP_LOGE(TAG, "auth failed");
-    this->auth_step_deadline_ = 0;
-    this->link_ = Link::DISCOVERED;
-    this->fail_and_back_off_();
-    return;
-  }
-  this->auth_attempt_++;
   this->link_ = Link::AUTHENTICATING;
   uint8_t r[16];
-  for (int i = 0; i < 16; i += 4) {
-    uint32_t v = random_uint32();
-    memcpy(r + i, &v, 4);
-  }
-  ESP_LOGD(TAG, "auth attempt %u", this->auth_attempt_);
+  random_bytes(r, sizeof r);
   this->handle_auth_step_(this->auth_.begin(r));
 }
 
@@ -370,28 +350,32 @@ void WuzhiAmp::handle_auth_step_(const proto::AuthSession::Step &step) {
   for (const auto &msg : step.send) this->write_(msg);
 
   if (this->auth_.done()) {
-    this->auth_step_deadline_ = 0;
     this->on_authenticated_();
   } else if (this->auth_.failed()) {
-    ESP_LOGW(TAG, "auth attempt %u failed: %s", this->auth_attempt_, this->auth_.error().c_str());
-    this->start_auth_();
-  } else if (!step.send.empty() || this->auth_step_deadline_ == 0) {
+    // One attempt per connection: the amp ignores a second challenge on the same link (OPEN_QUESTIONS T7).
+    ESP_LOGE(TAG, "auth failed: %s", this->auth_.error().c_str());
+    this->fail_and_back_off_();
+  } else if (!step.send.empty()) {
     // A step moved forward: restart the per-step timer.
-    this->auth_step_deadline_ = millis() + AUTH_STEP_TIMEOUT_MS;
+    this->auth_step_deadline_ = in_ms(AUTH_STEP_TIMEOUT_MS);
   }
 }
 
-// A failed attempt disconnects and keeps ble_client from reconnecting for a while. Hammering
+// Gives up on this connection and keeps ble_client from reconnecting for a while. Hammering
 // the amp with challenges and reconnects once left its control channel stuck until a power
 // cycle. Waits 30 s, doubling up to 10 min; reset by a successful auth.
 void WuzhiAmp::fail_and_back_off_() {
-  uint32_t wait = this->backoff_ms_ == 0 ? BACKOFF_MIN_MS : std::min(this->backoff_ms_ * 2, BACKOFF_MAX_MS);
-  this->backoff_ms_ = wait;
-  this->reconnect_at_ = millis() + wait;
-  if (this->reconnect_at_ == 0) this->reconnect_at_ = 1;
-  ESP_LOGW(TAG, "Disconnecting; next connection attempt in %u s", static_cast<unsigned>(wait / 1000));
-  this->parent()->set_auto_connect(false);
-  this->parent()->disconnect();
+  this->link_ = Link::FAILED;
+  this->backoff_ms_ = this->backoff_ms_ == 0 ? BACKOFF_MIN_MS : std::min(this->backoff_ms_ * 2, BACKOFF_MAX_MS);
+  this->reconnect_at_ = in_ms(this->backoff_ms_);
+  ESP_LOGW(TAG, "Disconnecting; next connection attempt in %u s", static_cast<unsigned>(this->backoff_ms_ / 1000));
+  this->update_auto_connect_();
+  this->close_link_();
+}
+
+// Ends the connection, or a connection attempt.
+void WuzhiAmp::close_link_() {
+  if (this->parent()->state() != espbt::ClientState::IDLE) this->parent()->disconnect();
 }
 
 void WuzhiAmp::on_authenticated_() {
@@ -399,36 +383,38 @@ void WuzhiAmp::on_authenticated_() {
   this->backoff_ms_ = 0;
   this->link_ = Link::READY;
   this->session_wanted_ = true;
-  this->reassembler_.reset();
   this->publish_connected_(true);
-  // Both reads are read-only. GetSysInfo only when an entity needs the amp's state.
-  if (this->query_target_info_ || this->needs_target_poll_()) this->query_target_info_now_();
+  // Reads only, and only what a configured entity or option needs.
+  bool target_info = this->query_target_info_ || this->needs_target_poll_();
+#ifdef USE_TEXT_SENSOR
+  target_info |= this->protocol_sensor_ != nullptr;
+#endif
+  if (target_info) this->query_target_info_now_();
   if (this->needs_sys_info_()) this->query_sys_info_now_();
-  // Read-only Wuzhi queries; the answers come back as pushes.
+  // The answers to the Wuzhi queries come back as pushes.
   if (this->needs_beep_()) this->query_wuzhi_(proto::wuzhi_cmd::BEEP_READ);
 #ifdef USE_TEXT_SENSOR
   if (this->firmware_sensor_ != nullptr) this->query_wuzhi_(proto::wuzhi_cmd::MODEL_QUERY);
 #endif
-  if (this->needs_target_poll_()) this->next_target_poll_at_ = millis() + TARGET_POLL_MS;
+  if (this->needs_target_poll_()) this->next_target_poll_at_ = in_ms(TARGET_POLL_MS);
 }
 
 bool WuzhiAmp::needs_sys_info_() const {
-  bool need = false;
+  bool need = this->gain_buttons_;
 #ifdef USE_NUMBER
   need |= this->gain_number_ != nullptr;
+  for (auto *n : this->eq_band_numbers_) need |= n != nullptr;
 #endif
 #ifdef USE_SELECT
   need |= this->source_select_ != nullptr;
   need |= this->eq_select_ != nullptr;
 #endif
 #ifdef USE_SWITCH
+  need |= this->mute_switch_ != nullptr;
   need |= this->aux_priority_switch_ != nullptr;
 #endif
 #ifdef USE_BINARY_SENSOR
   need |= this->aux_cable_sensor_ != nullptr;
-#endif
-#ifdef USE_NUMBER
-  for (auto *n : this->eq_band_numbers_) need |= n != nullptr;
 #endif
   return need;
 }
@@ -476,7 +462,7 @@ void WuzhiAmp::on_frame_(const proto::Frame &f) {
       if (it->opcode == f.opcode && it->sn == f.sn) {
         ReplyHandler h = std::move(it->handler);
         this->pending_.erase(it);
-        if (h) h(&f);
+        h(&f);
         return;
       }
     }
@@ -499,7 +485,6 @@ void WuzhiAmp::on_frame_(const proto::Frame &f) {
 }
 
 bool WuzhiAmp::write_(const proto::Bytes &bytes) {
-  if (this->write_handle_ == 0) return false;
   // Outgoing bytes carry no address or ID string (auth challenges are random).
   ESP_LOGD(TAG, "tx %u bytes: %s", static_cast<unsigned>(bytes.size()), proto::to_hex(bytes).c_str());
   for (size_t off = 0; off < bytes.size(); off += CHUNK) {
@@ -517,12 +502,12 @@ bool WuzhiAmp::write_(const proto::Bytes &bytes) {
   return true;
 }
 
-bool WuzhiAmp::request_(uint8_t opcode, const proto::Bytes &payload, ReplyHandler handler, uint32_t timeout_ms) {
+bool WuzhiAmp::request_(uint8_t opcode, const proto::Bytes &payload, ReplyHandler handler) {
   if (this->link_ != Link::READY) return false;
   uint8_t sn = this->sn_++;
   // Registered before the write so a fast reply can't be missed.
-  this->pending_.push_back(Pending{opcode, sn, millis() + timeout_ms, std::move(handler)});
-  if (!this->write_(proto::encode_command(opcode, sn, payload, true))) {
+  this->pending_.push_back(Pending{opcode, sn, in_ms(REPLY_TIMEOUT_MS), std::move(handler)});
+  if (!this->write_(proto::encode_command(opcode, sn, payload))) {
     this->pending_.pop_back();
     return false;
   }
@@ -533,35 +518,20 @@ void WuzhiAmp::query_target_info_now_(std::function<void()> then) {
   ESP_LOGD(TAG, "Sending GetTargetInfo");
   bool sent = this->request_(proto::op::GET_TARGET_INFO, proto::target_info_all_payload(),
                              [this, then](const proto::Frame *reply) {
-    if (reply == nullptr || reply->status != 0) {
-      if (reply != nullptr) ESP_LOGW(TAG, "GetTargetInfo: status 0x%02x", reply->status);
-      if (then) then();
-      return;
-    }
-    proto::TargetInfo info;
-    if (!proto::parse_target_info(reply->payload, info)) {
-      ESP_LOGW(TAG, "GetTargetInfo: bad TLV list (%u bytes)", static_cast<unsigned>(reply->payload.size()));
-      if (then) then();
-      return;
-    }
-    if (!this->target_info_logged_) {
-      // Full dump once per connection; the periodic re-reads only log the summary.
-      this->target_info_logged_ = true;
-      ESP_LOGI(TAG, "Target info: %s", proto::describe_target_info(info).c_str());
-      for (const auto &line : proto::describe_tlvs(info, this->log_private_)) ESP_LOGI(TAG, "  %s", line.c_str());
-    } else {
-      ESP_LOGD(TAG, "Target info: %s", proto::describe_target_info(info).c_str());
-    }
-    this->apply_target_info_(info);
+    if (reply != nullptr) this->apply_target_info_(*reply);
     if (then) then();
   });
   if (!sent && then) then();
 }
 
-void WuzhiAmp::query_sys_info_now_() {
+void WuzhiAmp::query_sys_info_now_(bool retry) {
   ESP_LOGD(TAG, "Sending GetSysInfo");
-  this->request_(proto::op::GET_SYS_INFO, proto::sys_info_public_all_payload(), [this](const proto::Frame *reply) {
-    if (reply == nullptr) return;
+  this->request_(proto::op::GET_SYS_INFO, proto::sys_info_public_all_payload(), [this, retry](const proto::Frame *reply) {
+    if (reply == nullptr) {
+      // Without this reply gain, source and EQ stay unusable, so ask once more.
+      if (retry) this->query_sys_info_now_(false);
+      return;
+    }
     if (reply->status != 0) {
       ESP_LOGW(TAG, "GetSysInfo: status 0x%02x", reply->status);
       return;
@@ -586,14 +556,15 @@ void WuzhiAmp::apply_sys_info_(const proto::SysInfo &s, const char *source) {
   if (s.has_eq) this->apply_eq_(s.eq_mode, s.eq_gains);
   if (s.has_volume) {
     this->gain_current_ = s.volume;
-    if (this->muted_ && s.volume != 0 && this->gain_target_ < 0) {
-      ESP_LOGI(TAG, "Gain changed elsewhere; mute ended");
-      this->muted_ = false;
-      this->gain_before_mute_ = -1;
-      this->publish_mute_();
-    }
     // While stepping, the step replies drive the state and only the end value is published.
-    if (!this->gain_in_flight_ && this->gain_target_ < 0) this->publish_gain_();
+    if (this->gain_target_ < 0) {
+      if (this->muted_ && s.volume != 0) {
+        ESP_LOGI(TAG, "The gain is not 0; mute ended");
+        this->muted_ = false;
+        this->publish_mute_();
+      }
+      this->publish_gain_();
+    }
   }
 }
 
@@ -622,7 +593,6 @@ void WuzhiAmp::request_gain(float value) {
   this->gain_target_ = target;  // a new value while stepping just moves the target
   if (this->muted_) {  // a new gain ends the mute
     this->muted_ = false;
-    this->gain_before_mute_ = -1;
     this->publish_mute_();
   }
 }
@@ -642,20 +612,17 @@ void WuzhiAmp::nudge_gain(int delta) {
 }
 
 void WuzhiAmp::step_gain_() {
-  if (this->gain_target_ < 0 || this->gain_in_flight_ || this->gain_current_ < 0) return;
+  if (this->gain_target_ < 0 || this->gain_in_flight_) return;
   if (this->gain_target_ == this->gain_current_) {
     this->gain_target_ = -1;
-    this->gain_direct_ = false;
     this->publish_gain_();
     return;
   }
-  if (this->gain_next_at_ != 0 && static_cast<int32_t>(millis() - this->gain_next_at_) < 0) return;
+  // Unmute steps without the pause: each step still waits for the amp's reply to the last one.
+  if (!this->gain_direct_ && millis() - this->gain_stepped_at_ < GAIN_STEP_MS) return;
 
-  // Above the cap (set elsewhere, e.g. the vendor app): go straight down to the cap, since
-  // stepping down would send values above it. Down is the safe direction.
-  int next = this->gain_current_ > this->max_gain_ ? this->max_gain_
-                                                   : proto::next_gain_step(this->gain_current_, this->gain_target_);
-  // Mute: lowering is safe, so it goes in one write. Unmute goes up in fast steps of 1.
+  int next = proto::next_gain_step(this->gain_current_, this->gain_target_, this->max_gain_);
+  // Mute: lowering is safe, so it goes in one write.
   if (this->gain_direct_ && this->gain_target_ < this->gain_current_) next = this->gain_target_;
   proto::Bytes payload = proto::set_gain_payload(next, this->max_gain_);
   if (payload.empty()) {  // can't happen with a clamped target; never send it anyway
@@ -666,11 +633,15 @@ void WuzhiAmp::step_gain_() {
   this->gain_in_flight_ = true;
   bool sent = this->request_(proto::op::SET_SYS_INFO, payload, [this, next](const proto::Frame *reply) {
     this->gain_in_flight_ = false;
-    this->gain_next_at_ = millis() + (this->gain_direct_ ? GAIN_FAST_STEP_MS : GAIN_STEP_MS);
+    this->gain_stepped_at_ = millis();
     if (reply == nullptr || reply->status != 0) {
       ESP_LOGW(TAG, "Gain step to %d not confirmed, stopping", next);
+      // The amp may have taken it: read the real gain, so that the next change can't start from a
+      // wrong value and jump up. It also ends a mute that failed.
       this->gain_target_ = -1;
+      this->gain_current_ = -1;
       this->publish_gain_();
+      this->query_sys_info_now_();
       return;
     }
     this->gain_current_ = next;  // published once the target is reached, not per step
@@ -678,22 +649,36 @@ void WuzhiAmp::step_gain_() {
   if (!sent) {
     this->gain_in_flight_ = false;
     this->gain_target_ = -1;
+    if (this->muted_) {
+      this->muted_ = false;
+      this->publish_mute_();
+    }
     this->publish_gain_();
   }
 }
 
-void WuzhiAmp::apply_target_info_(const proto::TargetInfo &t) {
-  if (t.has_edr) this->set_bt_audio_(t.edr_status == 1);
-#ifdef USE_TEXT_SENSOR
-  if (t.has_protocol_version && this->protocol_sensor_ != nullptr) {
-    char b[8];
-    snprintf(b, sizeof b, "%u.%u", t.protocol_version >> 4, t.protocol_version & 0x0f);
-    if (this->protocol_published_ != b) {
-      this->protocol_published_ = b;
-      this->protocol_sensor_->publish_state(b);
-    }
+void WuzhiAmp::apply_target_info_(const proto::Frame &reply) {
+  if (reply.status != 0) {
+    ESP_LOGW(TAG, "GetTargetInfo: status 0x%02x", reply.status);
+    return;
   }
+  proto::TargetInfo t;
+  if (!proto::parse_target_info(reply.payload, t)) {
+    ESP_LOGW(TAG, "GetTargetInfo: bad TLV list (%u bytes)", static_cast<unsigned>(reply.payload.size()));
+    return;
+  }
+  if (!this->target_info_seen_) {
+    // Once per connection; the periodic re-reads only log the summary.
+    this->target_info_seen_ = true;
+    ESP_LOGI(TAG, "Target info: %s", proto::describe_target_info(t).c_str());
+    for (const auto &line : proto::describe_tlvs(t, this->log_private_)) ESP_LOGI(TAG, "  %s", line.c_str());
+#ifdef USE_TEXT_SENSOR
+    if (t.has_protocol_version && this->protocol_sensor_ != nullptr) this->protocol_sensor_->publish_state(t.protocol());
 #endif
+  } else {
+    ESP_LOGD(TAG, "Target info: %s", proto::describe_target_info(t).c_str());
+  }
+  if (t.has_edr) this->set_bt_audio_(t.edr_status == 1);
   if (t.has_current_function) this->set_source_(proto::source_from_function(t.current_function), "target info");
 }
 
@@ -704,20 +689,14 @@ void WuzhiAmp::set_source_(proto::Source s, const char *why) {
   this->source_ = s;
   this->publish_source_();
   // A source change often means Bluetooth audio started: worth another EQ try (E1).
-  if (this->eq_pending_mode_ >= 0) this->retry_eq_("source changed");
-  // AUX priority: on the first value after connecting (an amp that just got power starts on
-  // Bluetooth), and on changes the amp pushes. Whichever of source and cable is known last
-  // triggers the on-connect check.
-  if (s == proto::Source::BLUETOOTH || s == proto::Source::IDLE) {
-    if (!was_known) {
-      this->enforce_priority_("on connect");
-    } else if (strcmp(why, "push") == 0) {
-      this->enforce_priority_(s == proto::Source::IDLE ? "amp went idle" : "Bluetooth took over");
-    }
-  }
+  this->retry_eq_("source changed");
+  // The first value after connecting counts too: an amp that just got power starts on Bluetooth.
+  // Whichever of source and cable is known last triggers that check.
+  const char *change = s == proto::Source::IDLE ? "amp went idle" : "Bluetooth took over";
+  this->enforce_priority_(was_known ? change : "on connect");
   // A source change often means Bluetooth audio connected or dropped: re-read it. Not for the
   // first value after connecting, which comes from the reads just made.
-  if (was_known && this->needs_target_poll_() && this->link_ == Link::READY) this->query_target_info_now_();
+  if (was_known && this->needs_target_poll_()) this->query_target_info_now_();
 }
 
 void WuzhiAmp::publish_source_() {
@@ -728,9 +707,9 @@ void WuzhiAmp::publish_source_() {
     return;
   }
   switch (this->source_) {
-    case proto::Source::BLUETOOTH: this->source_select_->publish_state(static_cast<size_t>(0)); break;
-    case proto::Source::AUX: this->source_select_->publish_state(static_cast<size_t>(1)); break;
-    case proto::Source::IDLE: this->source_select_->publish_state(static_cast<size_t>(2)); break;
+    case proto::Source::BLUETOOTH: this->source_select_->publish_state(SOURCE_BLUETOOTH); break;
+    case proto::Source::AUX: this->source_select_->publish_state(SOURCE_AUX); break;
+    case proto::Source::IDLE: this->source_select_->publish_state(SOURCE_IDLE); break;
     default: break;  // unknown / other: keep the last shown value
   }
 #endif
@@ -759,7 +738,7 @@ void WuzhiAmp::set_bt_audio_(bool on) {
   if (v == this->bt_audio_) return;
   ESP_LOGI(TAG, "Bluetooth audio %s", on ? "connected" : "not connected");
   this->bt_audio_ = v;
-  if (on && this->eq_pending_mode_ >= 0) this->retry_eq_("Bluetooth audio connected");
+  if (on) this->retry_eq_("Bluetooth audio connected");
 #ifdef USE_BINARY_SENSOR
   if (this->bt_audio_sensor_ != nullptr) this->bt_audio_sensor_->publish_state(on);
 #endif
@@ -777,7 +756,8 @@ void WuzhiAmp::publish_connected_(bool on) {
 }
 
 void WuzhiAmp::request_source(size_t index) {
-  if (index >= SOURCE_NOT_CONNECTED) {  // display only
+  if (index >= SOURCE_IDLE) {
+    ESP_LOGW(TAG, "This source is only shown, it can't be picked");
     this->publish_source_();
     return;
   }
@@ -786,12 +766,7 @@ void WuzhiAmp::request_source(size_t index) {
     this->publish_source_();
     return;
   }
-  if (index == 2) {
-    ESP_LOGW(TAG, "Idle is shown, not selectable");
-    this->publish_source_();
-    return;
-  }
-  const bool to_aux = index == 1;
+  const bool to_aux = index == SOURCE_AUX;
   // The user's own choice: Bluetooth pauses AUX priority, AUX resumes it (PWA pickSource).
   if (this->aux_priority_ && this->priority_suspended_ != !to_aux) {
     this->priority_suspended_ = !to_aux;
@@ -835,12 +810,15 @@ void WuzhiAmp::switch_source_(bool to_aux, const char *why) {
 // ---------------------------------------------------------------------- EQ ---
 
 void WuzhiAmp::apply_eq_(uint8_t mode, const int8_t gains[10]) {
-  const bool gains_changed = memcmp(this->eq_gains_, gains, 10) != 0 || this->eq_mode_ < 0;
+  const bool mode_changed = mode != this->eq_mode_;
+  const bool gains_changed = this->eq_mode_ < 0 || memcmp(this->eq_gains_, gains, 10) != 0;
+  this->eq_mode_ = mode;
   memcpy(this->eq_gains_, gains, 10);
   if (gains_changed) this->publish_eq_bands_();
+  if (mode_changed) this->publish_eq_();
   // The amp answers an EQ write with the EQ it actually uses; a different mode means refused (E1).
-  if (this->eq_sent_mode_ >= 0 && millis() - this->eq_sent_at_ >= EQ_CHECK_MS) this->eq_sent_mode_ = -1;  // stale
-  if (this->eq_sent_mode_ >= 0) {
+  if (this->eq_sent_mode_ < 0) return;
+  if (millis() - this->eq_sent_at_ < EQ_CHECK_MS) {
     if (mode != this->eq_sent_mode_) {
       ESP_LOGW(TAG, "The amp refused EQ %s (stays on %s). After power-on it only accepts EQ once it has "
                     "played Bluetooth audio; it will be retried then.",
@@ -849,14 +827,9 @@ void WuzhiAmp::apply_eq_(uint8_t mode, const int8_t gains[10]) {
       memcpy(this->eq_pending_gains_, this->eq_sent_gains_, 10);
     } else {
       ESP_LOGI(TAG, "EQ set to %s", proto::eq_name(mode));
-      this->eq_pending_mode_ = -1;
     }
-    this->eq_sent_mode_ = -1;
   }
-  if (mode != this->eq_mode_) {
-    this->eq_mode_ = mode;
-    this->publish_eq_();
-  }
+  this->eq_sent_mode_ = -1;
 }
 
 void WuzhiAmp::publish_eq_() {
@@ -886,17 +859,16 @@ void WuzhiAmp::request_eq(size_t mode) {
     return;
   }
   // Presets: the amp fills in its own curve. User: the last gains the amp reported.
-  this->write_eq_(static_cast<uint8_t>(mode), this->eq_gains_);
+  this->write_eq_(mode, this->eq_gains_);
 }
 
 void WuzhiAmp::write_eq_(uint8_t mode, const int8_t gains[10]) {
-  proto::Bytes payload = proto::set_eq_payload(static_cast<uint8_t>(mode), gains);
   ESP_LOGI(TAG, "EQ %s -> %s", proto::eq_name(this->eq_mode_), proto::eq_name(mode));
   memcpy(this->eq_sent_gains_, gains, 10);
-  this->eq_sent_mode_ = static_cast<int>(mode);
+  this->eq_sent_mode_ = mode;
   this->eq_sent_at_ = millis();
   this->eq_pending_mode_ = -1;
-  this->request_(proto::op::SET_SYS_INFO, payload, [this](const proto::Frame *reply) {
+  this->request_(proto::op::SET_SYS_INFO, proto::set_eq_payload(mode, gains), [this](const proto::Frame *reply) {
     if (reply == nullptr || reply->status != 0) {
       ESP_LOGW(TAG, "EQ write not confirmed");
       this->eq_sent_mode_ = -1;
@@ -907,13 +879,8 @@ void WuzhiAmp::write_eq_(uint8_t mode, const int8_t gains[10]) {
 
 void WuzhiAmp::retry_eq_(const char *why) {
   if (this->eq_pending_mode_ < 0) return;
-  if (this->eq_sent_mode_ >= 0 && millis() - this->eq_sent_at_ < EQ_CHECK_MS) return;  // a write is being checked
   ESP_LOGI(TAG, "Retrying EQ %s (%s)", proto::eq_name(this->eq_pending_mode_), why);
-  int mode = this->eq_pending_mode_;
-  int8_t gains[10];
-  memcpy(gains, this->eq_pending_gains_, 10);
-  this->eq_pending_mode_ = -1;
-  this->write_eq_(static_cast<uint8_t>(mode), gains);
+  this->write_eq_(this->eq_pending_mode_, this->eq_pending_gains_);
 }
 
 // ----------------------------------------------------------- AUX priority ---
@@ -939,7 +906,8 @@ void WuzhiAmp::set_aux_priority(bool on) {
 // until AUX is picked, the cable is unplugged, AUX priority is toggled or the amp power is
 // switched off; that pause survives reconnects.
 void WuzhiAmp::enforce_priority_(const char *why) {
-  if (!this->aux_priority_ || this->priority_suspended_ || this->link_ != Link::READY) return;
+  // Disconnecting the phone passes through Bluetooth on purpose; end_drop_() checks again.
+  if (!this->aux_priority_ || this->priority_suspended_ || this->drop_ != Drop::IDLE) return;
   if (this->aux_cable_ != 1) return;
   if (this->source_ != proto::Source::BLUETOOTH && this->source_ != proto::Source::IDLE) return;
 
@@ -955,51 +923,43 @@ void WuzhiAmp::enforce_priority_(const char *why) {
       ESP_LOGW(TAG, "AUX priority: giving up for a minute (the amp keeps going back to Bluetooth)");
     }
     this->priority_gave_up_ = true;
-    this->priority_recheck_at_ = this->priority_tries_[0] + 60000;
-    if (this->priority_recheck_at_ == 0) this->priority_recheck_at_ = 1;
+    this->priority_recheck_at_ = in_ms(60000 - (now - this->priority_tries_[0]));
     return;
   }
   if (n > 0 && now - this->priority_tries_[n - 1] < PRIORITY_GAP_MS) {
-    this->priority_recheck_at_ = this->priority_tries_[n - 1] + PRIORITY_GAP_MS;
-    if (this->priority_recheck_at_ == 0) this->priority_recheck_at_ = 1;
+    this->priority_recheck_at_ = in_ms(PRIORITY_GAP_MS - (now - this->priority_tries_[n - 1]));
     return;
   }
   this->priority_gave_up_ = false;
   this->priority_tries_[this->priority_try_count_++] = now;
   ESP_LOGI(TAG, "AUX priority: back to AUX (%s)", why);
   this->switch_source_(true, "AUX priority");
-  this->priority_recheck_at_ = now + PRIORITY_RECHECK_MS;
-  if (this->priority_recheck_at_ == 0) this->priority_recheck_at_ = 1;
+  this->priority_recheck_at_ = in_ms(PRIORITY_RECHECK_MS);
 }
 
 // --------------------------------------------------------------- auto-find ---
 
-static bool starts_with_ci(const char *s, const std::string &prefix) {
-  for (size_t i = 0; i < prefix.size(); i++) {
-    if (s[i] == '\0' || tolower(static_cast<unsigned char>(s[i])) != tolower(static_cast<unsigned char>(prefix[i])))
-      return false;
-  }
-  return true;
-}
-
 bool WuzhiAmp::parse_device(const espbt::ESPBTDevice &device) {
-  if (this->configured_address_ != 0 || this->adopted_address_ != 0) return false;
+  if (this->has_address_()) return false;
+  // Still busy with a forgotten amp: a new address now would hide that link's events from ble_client.
+  if (this->parent()->state() != espbt::ClientState::IDLE) return false;
   StringRef ref = device.get_name();
   if (ref.empty()) return false;
   const std::string name(ref.c_str(), ref.size());  // not NUL-terminated
-  if (!starts_with_ci(name.c_str(), this->name_prefix_)) return false;
+  if (strncasecmp(name.c_str(), this->name_prefix_.c_str(), this->name_prefix_.size()) != 0) return false;
   uint64_t addr = device.address_uint64();
   this->adopted_address_ = addr;
   this->address_pref_.save(&addr);
   global_preferences->sync();
   this->parent()->set_address(addr);
+  this->update_auto_connect_();
   if (this->log_private_) {
     ESP_LOGI(TAG, "Found amp \"%s\" at %s, RSSI %d; stored", name.c_str(), this->parent()->address_str(),
              device.get_rssi());
   } else {
     ESP_LOGI(TAG, "Found amp \"%s\", RSSI %d; stored (address not logged)", name.c_str(), device.get_rssi());
   }
-  return false;  // ble_client connects on its next sighting
+  return false;  // ble_client connects by itself
 }
 
 void WuzhiAmp::forget_amp() {
@@ -1015,36 +975,28 @@ void WuzhiAmp::forget_amp() {
   this->backoff_ms_ = 0;
   this->reconnect_at_ = 0;
   this->update_auto_connect_();
-  if (this->link_ != Link::DISCONNECTED || this->parent()->state() != espbt::ClientState::IDLE) {
-    this->parent()->disconnect();
-  }
-  this->parent()->set_address(0);
+  this->close_link_();
 }
 
 void WuzhiAmp::publish_eq_bands_() {
 #ifdef USE_NUMBER
   for (int i = 0; i < 10; i++) {
     if (this->eq_band_numbers_[i] == nullptr) continue;
-    this->eq_band_numbers_[i]->publish_state(this->eq_mode_ < 0 && this->link_ != Link::READY
-                                                 ? NAN
-                                                 : static_cast<float>(this->eq_gains_[i]));
+    this->eq_band_numbers_[i]->publish_state(this->eq_mode_ < 0 ? NAN : static_cast<float>(this->eq_gains_[i]));
   }
 #endif
 }
 
 void WuzhiAmp::request_eq_band(int band, float db) {
-  if (band < 0 || band > 9 || std::isnan(db)) return;
+  if (std::isnan(db)) return;
   if (this->link_ != Link::READY || this->eq_mode_ < 0) {
     ESP_LOGW(TAG, "EQ change ignored: amp not connected or EQ not known yet");
     this->publish_eq_bands_();
     return;
   }
-  int v = static_cast<int>(std::lround(db));
-  if (v > proto::EQ_GAIN_LIMIT) v = proto::EQ_GAIN_LIMIT;
-  if (v < -proto::EQ_GAIN_LIMIT) v = -proto::EQ_GAIN_LIMIT;
   int8_t gains[10];
   memcpy(gains, this->eq_gains_, 10);
-  gains[band] = static_cast<int8_t>(v);
+  gains[band] = static_cast<int8_t>(std::lround(db));
   // Band gains only apply to the User EQ; changing one switches to it (as in the PWA).
   this->write_eq_(proto::EQ_MODE_USER, gains);
 }
@@ -1138,64 +1090,59 @@ void WuzhiAmp::disconnect_phone() {
 
 void WuzhiAmp::drop_phone_step_() {
   if (this->drop_waiting_) return;
-  const uint32_t now = millis();
   switch (this->drop_) {
+    case Drop::IDLE:
+      return;
     case Drop::READ:
       if (this->bt_audio_ != 1) {
         ESP_LOGW(TAG, "No phone or computer is connected for audio");
-        this->drop_ = Drop::IDLE;
+        this->end_drop_();
         return;
       }
-      if (this->source_ != proto::Source::BLUETOOTH) {
-        this->switch_source_(false, "to disconnect the phone");
-        this->drop_ = Drop::TO_BLUETOOTH;
-        this->drop_deadline_ = now + 2000;
-        return;
-      }
-      this->drop_ = Drop::SEND;
+      if (this->source_ != proto::Source::BLUETOOTH) this->switch_source_(false, "to disconnect the phone");
+      this->drop_ = Drop::TO_BLUETOOTH;
+      this->drop_deadline_ = in_ms(2000);
       return;
     case Drop::TO_BLUETOOTH:
-      if (this->source_ == proto::Source::BLUETOOTH || static_cast<int32_t>(now - this->drop_deadline_) >= 0) {
-        this->drop_ = Drop::SEND;
-      }
-      return;
-    case Drop::SEND:
+      if (this->source_ != proto::Source::BLUETOOTH && !due(this->drop_deadline_)) return;
       ESP_LOGI(TAG, "Disconnecting Bluetooth audio");
       this->drop_ = Drop::VERIFY;
       this->drop_checks_ = 0;
       this->drop_waiting_ = true;
       if (!this->request_(proto::op::DISCONNECT_CLASSIC, proto::Bytes{}, [this](const proto::Frame *reply) {
             this->drop_waiting_ = false;
-            this->drop_deadline_ = millis() + 750;
+            this->drop_deadline_ = in_ms(DROP_CHECK_MS);
             if (reply == nullptr || reply->status != 0) ESP_LOGW(TAG, "Disconnect command not confirmed");
           })) {
-        this->drop_ = Drop::IDLE;
-        this->drop_waiting_ = false;
+        this->end_drop_();
       }
       return;
     case Drop::VERIFY:
-      if (static_cast<int32_t>(now - this->drop_deadline_) < 0) return;
+      if (!due(this->drop_deadline_)) return;
       if (this->bt_audio_ == 0) {
         ESP_LOGI(TAG, "Bluetooth audio disconnected");
-        this->drop_ = Drop::IDLE;
-        this->enforce_priority_("after disconnecting the phone");
+        this->end_drop_();
         return;
       }
       if (this->drop_checks_ >= 4) {
         ESP_LOGW(TAG, "Asked the amp to disconnect Bluetooth audio, but it is still connected");
-        this->drop_ = Drop::IDLE;
+        this->end_drop_();
         return;
       }
       this->drop_checks_++;
       this->drop_waiting_ = true;
       this->query_target_info_now_([this]() {
         this->drop_waiting_ = false;
-        this->drop_deadline_ = millis() + 750;
+        this->drop_deadline_ = in_ms(DROP_CHECK_MS);
       });
       return;
-    default:
-      return;
   }
+}
+
+void WuzhiAmp::end_drop_() {
+  this->drop_ = Drop::IDLE;
+  this->drop_waiting_ = false;
+  this->enforce_priority_("after disconnecting the phone");
 }
 
 // --------------------------------------------------------------- mute ---
@@ -1222,24 +1169,20 @@ void WuzhiAmp::set_mute(bool on) {
     this->muted_ = true;
     ESP_LOGI(TAG, "Mute (gain %d -> 0)", this->gain_before_mute_);
     this->gain_target_ = 0;
-    this->gain_direct_ = true;
   } else {
-    int back = this->gain_before_mute_ < 0 ? 0 : this->gain_before_mute_;
-    if (back > this->max_gain_) back = this->max_gain_;
     this->muted_ = false;
-    this->gain_before_mute_ = -1;
-    ESP_LOGI(TAG, "Unmute (gain -> %d, fast steps)", back);
-    this->gain_direct_ = true;
-    this->gain_target_ = back;
+    this->gain_target_ = std::min(this->gain_before_mute_, this->max_gain_);
+    ESP_LOGI(TAG, "Unmute (gain -> %d, fast steps)", this->gain_target_);
   }
+  this->gain_direct_ = true;
   this->publish_mute_();
 }
 
 // ------------------------------------------------ connection and power ---
 
 void WuzhiAmp::update_auto_connect_() {
-  const bool want = this->powered_ && this->reconnect_at_ == 0 && (this->auto_connect_ || this->session_wanted_);
-  this->parent()->set_auto_connect(want);
+  this->parent()->set_auto_connect(this->has_address_() && this->powered_ && this->reconnect_at_ == 0 &&
+                                   (this->auto_connect_ || this->session_wanted_));
 }
 
 void WuzhiAmp::set_scanning_(bool on) {
@@ -1258,7 +1201,7 @@ void WuzhiAmp::set_auto_connect_enabled(bool on) {
 #ifdef USE_SWITCH
   if (this->auto_connect_switch_ != nullptr) this->auto_connect_switch_->publish_state(on);
 #endif
-  ESP_LOGI(TAG, "Auto-connect: %s", on ? "on" : "off (stays connected until the link drops)");
+  ESP_LOGI(TAG, "Auto-connect: %s", on ? "on" : "off");
   if (on) {
     this->backoff_ms_ = 0;
     this->reconnect_at_ = 0;
@@ -1287,30 +1230,21 @@ void WuzhiAmp::disconnect_now() {
   this->session_wanted_ = false;
   this->reconnect_at_ = 0;
   this->set_auto_connect_enabled(false);  // publishes the switch and tells ble_client
-  if (this->link_ != Link::DISCONNECTED || this->parent()->state() != espbt::ClientState::IDLE) {
-    this->parent()->disconnect();
-  }
+  this->close_link_();
 }
 
 void WuzhiAmp::set_amp_power(bool on) {
   if (on == this->powered_) return;
   this->powered_ = on;
-  if (on) {
-    ESP_LOGI(TAG, "Amp power on: connecting");
-    this->backoff_ms_ = 0;
-    this->reconnect_at_ = 0;
-    this->set_scanning_(true);
-    this->update_auto_connect_();
-  } else {
-    ESP_LOGI(TAG, "Amp power off: disconnecting, not scanning");
+  ESP_LOGI(TAG, "Amp power %s", on ? "on: scanning again" : "off: disconnecting, not scanning");
+  this->backoff_ms_ = 0;
+  this->reconnect_at_ = 0;
+  this->update_auto_connect_();
+  if (!on) {
     this->priority_suspended_ = false;  // the amp starts fresh on the next power-on
-    this->reconnect_at_ = 0;
-    this->update_auto_connect_();
-    if (this->link_ != Link::DISCONNECTED || this->parent()->state() != espbt::ClientState::IDLE) {
-      this->parent()->disconnect();
-    }
-    this->set_scanning_(false);
+    this->close_link_();
   }
+  this->set_scanning_(on);
 }
 
 }  // namespace wuzhi_amp

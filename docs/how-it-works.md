@@ -28,24 +28,27 @@ The component has two layers:
 5. **Wait** `auth_delay` (1 s).
 6. **Authenticate**, five raw (unframed) messages:
    host challenge, amp's E1 answer (checked), host "pass", amp challenge, host's E1 answer, amp "pass".
-7. **Read** what the configured entities need, all read-only: GetTargetInfo, GetSysInfo, the beep query, the model query.
-8. **Follow** the amp's pushes: `0x09` (SysInfo changed: gain, EQ, AUX cable, source) and Wuzhi `0x21` (source changed). Pushes that ask for a reply get the same bare acknowledgement the web app sends.
+7. **Read** what the configured entities and options need: GetTargetInfo, GetSysInfo, the beep query, the model query.
+8. **Follow** the amp's pushes: `0x09` (SysInfo changed: EQ, AUX cable, source; never gain) and Wuzhi `0x21` (source changed). Pushes that ask for a reply get the same bare acknowledgement the web app sends.
 
 ## What is sent, and when
 
-The bridge never sends a setting on its own. In detail:
+The bridge changes a setting only when you do, with two exceptions: the EQ retry, and AUX priority if you turned it on.
 
 | When | What | Read/write |
 |---|---|---|
-| connect | auth, GetTargetInfo | read |
-| connect, if gain/source/EQ/AUX cable/AUX priority configured | GetSysInfo | read |
+| connect | auth | - |
+| connect, if `query_target_info` is on (default), or the Bluetooth audio or protocol sensor is configured | GetTargetInfo | read |
+| connect, if gain, gain buttons, mute, source, EQ, AUX cable or AUX priority configured | GetSysInfo | read |
 | connect, if beep configured | beep query | read |
 | connect, if firmware sensor configured | model query | read |
 | every 30 s, and after a source change, if Bluetooth audio sensor configured | GetTargetInfo | read |
-| you change gain | SetSysInfo attr 1, one step at a time | write |
+| you change gain, or unmute | SetSysInfo attr 1, one step at a time | write |
+| you mute | SetSysInfo attr 1, 0 in one write | write |
+| the amp doesn't confirm a gain change | GetSysInfo, for the real gain | read |
 | you change source | Function command (BT `FF 00`, AUX `FF 03`) | write |
 | you change EQ or a band | SetSysInfo attr 4 | write |
-| the amp refused your EQ and Bluetooth audio started | the same EQ once more | write |
+| the amp refused your EQ, then Bluetooth audio connects or the source changes | the same EQ again | write |
 | you change beep | Wuzhi `0x02` | write |
 | you press Disconnect phone audio | (Function BT,) opcode `0x06` | write |
 | AUX priority on, a cable in, and the amp on Bluetooth or idle on connect or after leaving AUX | Function AUX | write |
@@ -55,8 +58,8 @@ The bridge never sends a setting on its own. In detail:
 From the project's rules (DECISIONS.md on `main`):
 
 - **Gain cap.** No gain above `max_gain` (default 40) is ever built: the protocol layer returns an empty payload for anything above the cap, and empty payloads are never sent. Beep volume has the same cap.
-- **Gradual gain.** Steps of 1, 120 ms apart, each waiting for the amp's reply. Never a jump upward.
-- **Nothing on connect.** Only reads on connect. No stored gain, source or EQ is written at boot or when Home Assistant reconnects.
+- **Gradual gain.** Steps of 1, 120 ms apart, each waiting for the amp's reply. Unmute skips the pause, not the steps. Never a jump upward. Mute, and a gain found above the cap, go down in one write.
+- **Nothing on connect.** Only reads, unless you turned on AUX priority: then the bridge may switch to AUX. No stored gain, source or EQ is written at boot or when Home Assistant reconnects.
 - **No firmware features.** No OTA or update commands for the amp exist in the code.
 
 ## Being gentle with the amp
@@ -64,7 +67,7 @@ From the project's rules (DECISIONS.md on `main`):
 Repeated auth challenges and quick reconnects can leave the amp's control channel stuck: no device can authenticate until the amp is switched off and on. The amp also ignores a second challenge on the same connection. So:
 
 - One auth attempt per connection.
-- After a failed attempt (auth, pairing), the bridge disconnects and waits 30 s before reconnecting, doubling up to 10 minutes. A successful auth resets the wait.
+- After a failed attempt, the bridge disconnects and waits 30 s before reconnecting, doubling up to 10 minutes. A successful auth resets the wait.
 - AUX priority is rate-limited (2 s apart, 6 per minute).
 
 ## The amp's quirks
@@ -74,7 +77,6 @@ Repeated auth challenges and quick reconnects can leave the amp's control channe
 - Switching to Bluetooth while on Bluetooth drops the phone's audio.
 - The AUX switch is ignored without a cable.
 - The source push comes 2-4 times per change.
-- The "power-up info" flags byte in GetTargetInfo changes between connections (seen 0x00, 0x20, 0x6b, 0x75), so it says nothing fixed about the amp.
 - BLE pairing is not needed.
 
 ## ESPHome detail

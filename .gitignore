@@ -3,4 +3,7 @@ secrets.yaml
 # ESPHome build output
 .esphome/
 # host test binary
-tests/build/
+tests/test_protocol
+tests/test_protocol.exe
+# Python cache, written when ESPHome loads the local component
+__pycache__/

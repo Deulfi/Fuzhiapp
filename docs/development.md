@@ -21,7 +21,7 @@ The protocol core is a port of the web app's `src/protocol/` on `main`. Where th
 
 - Clean-room: implement only from the docs on `main` and tests on your own amp. No vendor code or assets.
 - Never build a gain or beep value above the cap; keep that check in the protocol core.
-- Send nothing on connect except reads that a configured entity needs.
+- On connect, send only the reads that an entity or option needs. A write on connect must be something the user turned on (AUX priority).
 - Don't guess protocol details. Unknown behaviour goes into `OPEN_QUESTIONS.md` on `main` and gets tested first.
 - No OTA or firmware features for the amp.
 - The amp's Bluetooth address and ID string are not logged unless `log_private` is on.
@@ -42,7 +42,7 @@ g++ -std=c++17 -Wall -Wextra -I../components/wuzhi_amp test_protocol.cpp ../comp
 ./test_protocol
 ```
 
-They check the E1 vectors and frame examples from `PROTOCOL.md`, frame reassembly, the parsers and redaction, the handshake against a simulated amp, and the caps on gain, beep and EQ.
+They check the E1 vectors and frame examples from `PROTOCOL.md`, frame reassembly, the parsers and redaction, the handshake against a simulated amp, the gain steps, and the caps on gain, beep and EQ.
 
 ## Building
 
@@ -71,4 +71,4 @@ The workflow then publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin` as a GitHub
 
 ## Branches
 
-`esphome-bridge` holds only the bridge; `main` holds the web app and the protocol docs. The two are never merged into each other (the bridge branch deleted the web app files). Protocol findings from bridge testing go into the docs on `main`.
+`esphome-bridge` holds only the bridge; `main` holds the web app and the protocol docs. The two are never merged into each other. Protocol findings from bridge testing go into the docs on `main`.

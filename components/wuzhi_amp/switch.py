@@ -49,19 +49,13 @@ CONFIG_SCHEMA = cv.Schema(
 
 async def to_code(config):
     amp = await cg.get_variable(config[CONF_WUZHI_AMP_ID])
-    if conf := config.get(CONF_AUX_PRIORITY):
-        sw = await switch.new_switch(conf)
-        await cg.register_parented(sw, amp)
-        cg.add(amp.set_aux_priority_switch(sw))
-    if conf := config.get(CONF_MUTE):
-        sw = await switch.new_switch(conf)
-        await cg.register_parented(sw, amp)
-        cg.add(amp.set_mute_switch(sw))
-    if conf := config.get(CONF_AUTO_CONNECT):
-        sw = await switch.new_switch(conf)
-        await cg.register_parented(sw, amp)
-        cg.add(amp.set_auto_connect_switch(sw))
-    if conf := config.get(CONF_BEEP):
-        sw = await switch.new_switch(conf)
-        await cg.register_parented(sw, amp)
-        cg.add(amp.set_beep_switch(sw))
+    for key, setter in (
+        (CONF_AUX_PRIORITY, amp.set_aux_priority_switch),
+        (CONF_MUTE, amp.set_mute_switch),
+        (CONF_AUTO_CONNECT, amp.set_auto_connect_switch),
+        (CONF_BEEP, amp.set_beep_switch),
+    ):
+        if conf := config.get(key):
+            sw = await switch.new_switch(conf)
+            await cg.register_parented(sw, amp)
+            cg.add(setter(sw))

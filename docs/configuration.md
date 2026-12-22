@@ -43,7 +43,7 @@ wuzhi_amp:
 
 ## Finding the amp
 
-With `mac_address: "00:00:00:00:00:00"`, the bridge watches BLE advertisements and adopts the first device whose name starts with `name_prefix`. The ZK-502MT advertises as "wuzhi APP"; a rename in the vendor app changes that name. The address is stored on the board and survives reboots and firmware updates; from then on the bridge connects only to that amp.
+With `mac_address: "00:00:00:00:00:00"`, the bridge watches BLE advertisements and adopts the first device whose name starts with `name_prefix`. The ZK-502MT advertises as "Wuzhiapp APP"; renaming the amp changes that name. The address is stored on the board and survives reboots and firmware updates; from then on the bridge connects only to that amp.
 
 To pin one amp, put its address into `mac_address`. Then nothing is searched or stored.
 
@@ -81,7 +81,7 @@ button:
       name: Gain down
 ```
 
-One step per press, capped by `max_gain`. Easier than the slider on a phone.
+One step per press, capped by the gain number's `max_gain` (40 if you left that number out). Easier than the slider on a phone.
 
 ## Mute
 
@@ -95,7 +95,7 @@ switch:
 - On: gain to 0 in one write (lowering needs no stepping).
 - Off: back to the gain before muting, in steps of 1 without the usual pause (each step waits only for the amp's reply, so 0 to 20 takes well under a second), never above `max_gain`.
 - It's a switch so it can show whether the amp is muted. On a dashboard, a tile card makes it a mute button.
-- Changing the gain ends the mute, and so does a gain change made elsewhere.
+- Changing the gain ends the mute, and so does a disconnect (the amp then stays at gain 0).
 
 ## Connect, Disconnect, Auto-connect
 
@@ -117,7 +117,6 @@ switch:
 - Disconnect: disconnects and turns Auto-connect off, so the web app or the vendor app can use the amp's single control connection. It stays that way across reboots until you press Connect or turn Auto-connect on.
 - Connect: connects now. With Auto-connect off, the bridge stays connected until the link drops and then waits for the next press.
 - While the amp power relay (below) is off, Connect does nothing.
-- Older configs: rename the `connect` switch ("Connect to amp") to `auto_connect`.
 
 ## Amp power relay and button
 
@@ -201,7 +200,7 @@ binary_sensor:
 ```
 
 - `power_switch` (any switch) tells the bridge whether the amp has power. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). This mainly stops pointless retries against an amp without power.
-- Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so a board without a relay works as before.
+- Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.
 - Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
 - The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
 
@@ -252,7 +251,7 @@ number:
 - The bands appear under Configuration on the device page, sorted by name ("EQ 1 kHz" before "EQ 31 Hz"). `entity_category: ""` moves a band to Controls; a dashboard card keeps your order.
 - The band numbers show the curve the amp reports, also for presets. Changing a band (-12..+12 dB) writes the User EQ with that band changed.
 - The EQ only affects Bluetooth audio, not AUX.
-- After power-on the amp accepts an EQ only once it has played Bluetooth audio; until then it answers every EQ write with Normal. The bridge logs that, shows Normal (what the amp really uses), and sends your choice once more when Bluetooth audio connects or the source changes.
+- After power-on the amp accepts an EQ only once it has played Bluetooth audio; until then it answers every EQ write with Normal. The bridge logs that, shows Normal (what the amp really uses), and sends your choice again when Bluetooth audio connects or the source changes.
 - The EQ is not kept across power cycles of the amp; there is no command to save it.
 
 ## AUX priority
@@ -322,7 +321,7 @@ text_sensor:
 - AUX cable: from the amp's state, updated by its push.
 - Bluetooth audio: the amp has no push for it, so it is re-read every 30 s and after each source change.
 - Amp connected: the bridge holds an authenticated link.
-- While not connected, gain, AUX cable, Bluetooth audio, beep volume and the EQ bands show as unknown. The two selects keep their last value (ESPHome selects can't be set back to unknown); use Amp connected to tell.
+- While not connected, gain, AUX cable, Bluetooth audio, beep volume and the EQ bands show as unknown, and the two selects show "Not connected".
 - Amp firmware: from the Wuzhi model query, "V002.10" on the ZK-502MT. Amp protocol: from GetTargetInfo, "2.1".
 
 ## Control page
@@ -337,6 +336,6 @@ ESPHome's own web server: every entity on a page at `http://<name>.local`, witho
 
 ## Not included, on purpose
 
-- Renaming the amp and changing its pairing code: both restart the amp. Use the web app.
+- Renaming the amp (use the web app) and changing its pairing code (use the web app's logger page): both restart the amp.
 - The protocol logger: web app only.
 - Firmware updates of the amp: not supported anywhere in this project.

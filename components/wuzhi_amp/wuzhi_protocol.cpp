@@ -151,10 +151,10 @@ Bytes auth_challenge(const uint8_t random16[16]) {
   return out;
 }
 
-Bytes auth_response(const uint8_t challenge16[16], const uint8_t key[16]) {
+Bytes auth_response(const uint8_t challenge16[16]) {
   Bytes out(17);
   out[0] = AUTH_RESPONSE;
-  e1(key, challenge16, FIXED_ADDR, &out[1]);
+  e1(DEFAULT_LINK_KEY, challenge16, FIXED_ADDR, &out[1]);
   return out;
 }
 
@@ -264,13 +264,12 @@ Bytes encode_raw(uint8_t flags, uint8_t opcode, const Bytes &params) {
   return out;
 }
 
-Bytes encode_command(uint8_t opcode, uint8_t sn, const Bytes &payload, bool expect_response) {
+Bytes encode_command(uint8_t opcode, uint8_t sn, const Bytes &payload) {
   Bytes params;
   params.reserve(1 + payload.size());
   params.push_back(sn);
   params.insert(params.end(), payload.begin(), payload.end());
-  uint8_t flags = FLAG_COMMAND | (expect_response ? FLAG_EXPECT_RESPONSE : 0);
-  return encode_raw(flags, opcode, params);
+  return encode_raw(FLAG_COMMAND | FLAG_EXPECT_RESPONSE, opcode, params);
 }
 
 bool decode_frame(const Bytes &raw, Frame &f) {
@@ -298,11 +297,7 @@ bool decode_frame(const Bytes &raw, Frame &f) {
 
 Bytes ack_for(const Frame &f) { return encode_raw(0x00, f.opcode, Bytes{0x00, f.sn}); }
 
-void FrameReassembler::drop_front(size_t n) {
-  if (n == 0) return;
-  discarded_ += n;
-  buf_.erase(buf_.begin(), buf_.begin() + n);
-}
+static const size_t MAX_PARAM_LEN = 2048;  // a longer length field means a false frame start
 
 std::vector<Frame> FrameReassembler::push(const uint8_t *data, size_t len) {
   buf_.insert(buf_.end(), data, data + len);
@@ -323,14 +318,14 @@ std::vector<Frame> FrameReassembler::push(const uint8_t *data, size_t len) {
         keep = 2;
       else if (n >= 1 && buf_[n - 1] == 0xFE)
         keep = 1;
-      drop_front(n - keep);
+      buf_.erase(buf_.begin(), buf_.end() - keep);
       return out;
     }
-    drop_front(start);
+    buf_.erase(buf_.begin(), buf_.begin() + start);
     if (buf_.size() < HEADER_LEN) return out;
     size_t plen = (static_cast<size_t>(buf_[5]) << 8) | buf_[6];
-    if (plen > max_param_len_) {
-      drop_front(1);
+    if (plen > MAX_PARAM_LEN) {
+      buf_.erase(buf_.begin());
       continue;
     }
     size_t total = HEADER_LEN + plen + 1;
@@ -338,7 +333,7 @@ std::vector<Frame> FrameReassembler::push(const uint8_t *data, size_t len) {
     Bytes raw(buf_.begin(), buf_.begin() + total);
     Frame f;
     if (raw[total - 1] != FRAME_EOF || !decode_frame(raw, f)) {
-      drop_front(1);  // this SOF was not a real frame start
+      buf_.erase(buf_.begin());  // this SOF was not a real frame start
       continue;
     }
     out.push_back(std::move(f));
@@ -374,13 +369,11 @@ bool parse_target_info(const Bytes &payload, TargetInfo &info) {
       info.protocol_version = d[0];
     } else if (t.type == 1 && d.size() >= 4) {
       info.has_power = true;
-      info.battery = d[0];
       info.volume = d[1];
       info.max_volume = d[2];
       info.power_flags = d[3];
     } else if (t.type == 2 && d.size() >= 8) {
       info.has_edr = true;
-      info.edr_profile = d[6];
       info.edr_status = d[7];
     } else if (t.type == 4 && d.size() >= 4) {
       info.has_functions = true;
@@ -444,43 +437,44 @@ std::string fmt(const char *f, unsigned a) {
   return b;
 }
 
+void append(std::string &s, const char *separator, const std::string &part) {
+  if (!s.empty()) s += separator;
+  s += part;
+}
+
+std::string type_list(const std::vector<Tlv> &tlvs) {
+  std::string s;
+  for (const Tlv &t : tlvs) append(s, " ", fmt("%x", t.type));
+  return "[" + s + "]";
+}
+
 }  // namespace
+
+std::string TargetInfo::protocol() const {
+  return fmt("%u", protocol_version >> 4) + "." + fmt("%u", protocol_version & 0x0f);
+}
 
 std::string describe_target_info(const TargetInfo &t) {
   std::string s;
-  auto add = [&s](const std::string &part) {
-    if (!s.empty()) s += "; ";
-    s += part;
-  };
-  if (t.has_protocol_version) {
-    char b[24];
-    snprintf(b, sizeof b, "proto %u.%u", t.protocol_version >> 4, t.protocol_version & 0x0f);
-    add(b);
-  }
+  if (t.has_protocol_version) append(s, "; ", "proto " + t.protocol());
   if (t.has_power) {
     char b[48];
     snprintf(b, sizeof b, "vol %u/%u; flags 0x%x", t.volume, t.max_volume, t.power_flags);
-    add(b);
+    append(s, "; ", b);
   }
-  if (t.has_edr) add(std::string("A2DP ") + (t.edr_status ? "connected" : "not connected"));
+  if (t.has_edr) append(s, "; ", t.edr_status ? "A2DP connected" : "A2DP not connected");
   if (t.has_functions) {
     std::string fs;
     for (int i = 0; i < 32; i++) {
       if (t.function_mask & (1u << i)) {
-        if (!fs.empty()) fs += ", ";
         const char *n = function_name(static_cast<uint8_t>(i));
-        fs += strcmp(n, "unknown") == 0 ? fmt("function 0x%x", i) : n;
+        append(fs, ", ", strcmp(n, "unknown") == 0 ? fmt("function 0x%x", i) : n);
       }
     }
-    add("functions [" + fs + "]");
+    append(s, "; ", "functions [" + fs + "]");
   }
-  if (t.has_current_function) add(std::string("current ") + function_name(t.current_function));
-  std::string types;
-  for (const Tlv &x : t.tlvs) {
-    if (!types.empty()) types += " ";
-    types += fmt("%x", x.type);
-  }
-  add("types [" + types + "]");
+  if (t.has_current_function) append(s, "; ", std::string("current ") + function_name(t.current_function));
+  append(s, "; ", "types " + type_list(t.tlvs));
   return s;
 }
 
@@ -495,15 +489,16 @@ std::vector<std::string> describe_tlvs(const TargetInfo &t, bool include_private
     if (include_private || d.empty()) {
       body = d.empty() ? "(empty)" : to_hex(d);
       if (x.type == 3 && d.size() > 1) body += " \"" + std::string(d.begin() + 1, d.end()) + "\"";
-    } else if (x.type == 2 && d.size() >= 6) {
+    } else if (x.type == 2) {
       body = "xx xx xx xx xx xx";
       if (d.size() > 6) body += " " + to_hex(d.data() + 6, d.size() - 6);
       body += " (address redacted)";
     } else if (x.type == 3) {
       body = fmt("%02x", d[0]);
       if (d.size() > 1) body += fmt(" + ASCII ID string, %u chars (redacted)", static_cast<unsigned>(d.size() - 1));
-    } else if (x.type == 17 && d.size() >= 7) {
-      body = fmt("%02x", d[0]) + " xx xx xx xx xx xx (address redacted)";
+    } else if (x.type == 17) {
+      body = fmt("%02x", d[0]);
+      if (d.size() > 1) body += " xx xx xx xx xx xx (address redacted)";
     } else if (x.type == 16) {
       body = to_hex(d) + " \"" + std::string(d.begin(), d.end()) + "\"";
     } else {
@@ -523,7 +518,8 @@ Bytes set_gain_payload(int value, int cap) {
   return Bytes{0xFF, 0x02, VOLUME_ATTR, static_cast<uint8_t>(value)};
 }
 
-int next_gain_step(int from, int to) {
+int next_gain_step(int from, int to, int cap) {
+  if (from > cap) return cap;
   if (to > from) return from + 1;
   if (to < from) return from - 1;
   return from;
@@ -558,24 +554,15 @@ bool parse_sys_info(const Bytes &payload, SysInfo &s) {
 
 std::string describe_sys_info(const SysInfo &s) {
   std::string out;
-  auto add = [&out](const std::string &p) {
-    if (!out.empty()) out += "; ";
-    out += p;
-  };
   if (!s.is_public) {
-    add(std::string(function_name(s.function)) + " info");
+    append(out, "; ", std::string(function_name(s.function)) + " info");
   } else {
-    if (s.has_volume) add(fmt("gain %u", s.volume));
-    if (s.has_aux) add(std::string("AUX cable ") + (s.aux_inserted ? "in" : "out"));
-    if (s.has_eq) add(fmt("EQ mode %u", s.eq_mode));
-    if (s.has_current_function) add(std::string("current ") + function_name(s.current_function));
+    if (s.has_volume) append(out, "; ", fmt("gain %u", s.volume));
+    if (s.has_aux) append(out, "; ", s.aux_inserted ? "AUX cable in" : "AUX cable out");
+    if (s.has_eq) append(out, "; ", fmt("EQ mode %u", s.eq_mode));
+    if (s.has_current_function) append(out, "; ", std::string("current ") + function_name(s.current_function));
   }
-  std::string types;
-  for (const Tlv &x : s.tlvs) {
-    if (!types.empty()) types += " ";
-    types += fmt("%x", x.type);
-  }
-  add("attrs [" + types + "]");
+  append(out, "; ", "attrs " + type_list(s.tlvs));
   return out;
 }
 

@@ -1,10 +1,10 @@
 # ESPHome config for an ESP32-C3 Super Mini as a BLE bridge to a Wuzhi ZK-502MT amp.
-# See README.md for the flashing guide.
+# How to flash it: docs/install-command-line.md
 #
 # Put these in secrets.yaml next to this file (never commit it):
 #   wifi_ssid: "..."
 #   wifi_password: "..."
-#   api_key: "..."          # 32-byte base64, see README
+#   api_key: "..."          # 32 random bytes in base64, see docs/install-command-line.md
 
 substitutions:
   # Amp power relay and its push button (optional hardware, see docs/configuration.md).
@@ -191,7 +191,7 @@ switch:
     beep:
       name: Beep
   # Amp power relay. Starts off; on_boot then sets it as "Amp power after restart" says
-  # (default: last state, on the first time, so a bridge without a relay behaves as before).
+  # (default: last state; on the first time, so the bridge also works without a relay).
   # Off: the bridge disconnects and stops scanning (wuzhi_amp power_switch).
   - platform: gpio
     id: amp_power
