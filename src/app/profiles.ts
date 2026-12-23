@@ -1,7 +1,8 @@
 /**
- * Local profiles (docs/PROTOCOL.md §10): saved in this browser only. One profile can be applied
- * automatically on every connect, but only if the user turns that on.
+ * Profiles and settings, saved in this browser only. One profile can be applied automatically
+ * on every connect, but only if the user turns that on.
  */
+import { loadJson, saveJson } from '../util';
 import type { Eq } from './state';
 
 export interface Profile {
@@ -22,22 +23,12 @@ const KEY = 'wuzhi.profiles.v1';
 const SETTINGS_KEY = 'wuzhi.settings.v1';
 
 export function loadProfiles(): ProfileStore {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as ProfileStore | null;
-    if (v && Array.isArray(v.profiles)) return { profiles: v.profiles.filter(isProfile), autoApplyId: v.autoApplyId ?? null };
-  } catch {
-    /* storage unavailable or corrupt: start empty */
-  }
-  return { profiles: [], autoApplyId: null };
+  const v = loadJson<ProfileStore>(KEY);
+  if (!Array.isArray(v?.profiles)) return { profiles: [], autoApplyId: null };
+  return { profiles: v.profiles.filter(isProfile), autoApplyId: v.autoApplyId ?? null };
 }
 
-export function saveProfiles(s: ProfileStore): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {
-    /* storage unavailable: profiles last for this page only */
-  }
-}
+export const saveProfiles = (s: ProfileStore): void => saveJson(KEY, s);
 
 function isProfile(p: unknown): p is Profile {
   return !!p && typeof (p as Profile).id === 'string' && typeof (p as Profile).name === 'string';
@@ -53,23 +44,13 @@ export interface Settings {
 
 export function loadSettings(): Settings {
   const d: Settings = { gainLimit: 40, dropPhoneOnAux: true, auxPriority: false };
-  try {
-    const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Settings> | null;
-    if (v) {
-      if (typeof v.gainLimit === 'number' && v.gainLimit >= 0 && v.gainLimit <= 255) d.gainLimit = v.gainLimit;
-      if (typeof v.dropPhoneOnAux === 'boolean') d.dropPhoneOnAux = v.dropPhoneOnAux;
-      if (typeof v.auxPriority === 'boolean') d.auxPriority = v.auxPriority;
-    }
-  } catch {
-    /* defaults */
+  const v = loadJson<Partial<Settings>>(SETTINGS_KEY);
+  if (v) {
+    if (typeof v.gainLimit === 'number' && v.gainLimit >= 0 && v.gainLimit <= 255) d.gainLimit = v.gainLimit;
+    if (typeof v.dropPhoneOnAux === 'boolean') d.dropPhoneOnAux = v.dropPhoneOnAux;
+    if (typeof v.auxPriority === 'boolean') d.auxPriority = v.auxPriority;
   }
   return d;
 }
 
-export function saveSettings(s: Settings): void {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
-  } catch {
-    /* ignore */
-  }
-}
+export const saveSettings = (s: Settings): void => saveJson(SETTINGS_KEY, s);

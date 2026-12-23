@@ -16,7 +16,7 @@ export interface Eq {
 
 export interface AmpState {
   volume?: number;
-  /** what the amp reports as its max (30 on the ZK-502MT); shown, not enforced */
+  /** the amp's own maximum volume (30 on the ZK-502MT) */
   reportedMax?: number;
   source?: Source;
   auxInserted?: boolean;
@@ -29,7 +29,7 @@ export interface AmpState {
 }
 
 /** Function id (SysInfo attr 6, target info type 4) → source. */
-export function sourceFromFunction(fn: number): Source {
+function sourceFromFunction(fn: number): Source {
   if (fn === FunctionId.Bluetooth) return 'bluetooth';
   if (fn === FunctionId.Aux) return 'aux';
   return 'other';
@@ -72,7 +72,6 @@ export function applySysInfo(s: AmpState, payload: Uint8Array): AmpState {
 /** What a frame from the amp means for the app, besides state. */
 export type Event =
   | { kind: 'eq'; eq: Eq }
-  | { kind: 'source'; source: Source }
   | { kind: 'wuzhi'; cmd: number; data: Uint8Array };
 
 /** Apply a device push (opcode 0x09 or 0xFF). Returns the new state and what happened. */
@@ -83,15 +82,12 @@ export function applyPush(s: AmpState, f: Frame): { state: AmpState; events: Eve
     if (f.opcode === Op.SysInfoPush) {
       state = applySysInfo(s, f.payload);
       if (state.eq && state.eq !== s.eq) events.push({ kind: 'eq', eq: state.eq });
-      if (state.source !== s.source && state.source) events.push({ kind: 'source', source: state.source });
     } else if (f.opcode === Op.Custom) {
       const w = splitWuzhi(f.payload, false);
       if (w) {
         events.push({ kind: 'wuzhi', cmd: w.cmd, data: w.data });
         if (w.cmd === WuzhiCmd.SourcePush && w.data.length === 1) {
-          const source = sourceFromPush(w.data[0]!);
-          state = { ...s, source };
-          events.push({ kind: 'source', source });
+          state = { ...s, source: sourceFromPush(w.data[0]!) };
         }
         if (w.cmd === WuzhiCmd.BeepRead && w.data.length === 2) {
           state = { ...s, beep: { on: w.data[0] === 1, volume: w.data[1]! } };
@@ -104,17 +100,9 @@ export function applyPush(s: AmpState, f: Frame): { state: AmpState; events: Eve
   return { state, events };
 }
 
-/** The gain values to send, one step at a time, from → to (excluding `from`). */
-export function gainSteps(from: number, to: number): number[] {
-  const out: number[] = [];
-  const d = Math.sign(to - from);
-  for (let v = from + d; d !== 0 && v !== to + d; v += d) out.push(v);
-  return out;
-}
-
 /**
  * Should AUX priority switch back to AUX now? Needs an AUX cable and the amp on Bluetooth or idle.
- * Priority only changes the source: the phone stays connected for audio (user decision).
+ * Priority only changes the source: the phone stays connected for audio.
  */
 export function wantsAux(s: AmpState): boolean {
   return !!s.auxInserted && (s.source === 'bluetooth' || s.source === 'idle');

@@ -2,17 +2,19 @@
  * Amp controller: connection, auth, live state and the commands the app uses.
  * Everything here is confirmed on a ZK-502MT (see docs/OPEN_QUESTIONS.md) unless marked.
  */
-import { BLUETOOTH_OFF, bluetoothAvailable, bluetoothState, BleTransport, knownDevice, pickDevice, rememberDevice } from '../ble/transport';
+import { BLUETOOTH_OFF, bluetoothState, BleTransport, knownDevice, pickDevice, rememberDevice } from '../ble/transport';
 import { RcspClient } from '../protocol/client';
+import type { Frame } from '../protocol/codec';
 import { concat, Op, Payload, tlv } from '../protocol/frame';
 import { runHandshake } from '../protocol/handshake';
 import { EQ_NAMES, FunctionId } from '../protocol/info';
 import { checkOutgoing } from '../protocol/safety';
 import { beepSet, btNameFrame, wuzhiRead, WuzhiCmd } from '../protocol/wuzhi';
+import { errText, loadJson, saveJson, sleep } from '../util';
 import { loadTiming, type Timing } from './timing';
-import { applyPush, applySysInfo, applyTargetInfo, gainSteps, wantsAux, type AmpState, type Eq, type Source } from './state';
+import { applyPush, applySysInfo, applyTargetInfo, wantsAux, type AmpState, type Eq, type Source } from './state';
 
-export const NAME_PREFIXES = ['wuzhi', 'Wuzhi', 'ZK', 'JL'];
+const NAME_PREFIXES = ['wuzhi', 'Wuzhi', 'ZK', 'JL'];
 /** User EQ range. The vendor app offers ±12 dB (its EQ readback is dB + 12, §12.4); ±8 is tested on the amp, ±12 not yet [I]. */
 export const EQ_GAIN_LIMIT = 12;
 export type Status = 'disconnected' | 'connecting' | 'connected';
@@ -30,9 +32,15 @@ export interface AmpEvents {
 
 /** How long the amp has to push the EQ it uses after an EQ write, before the app reads it back. */
 const EQ_CONFIRM_MS = 3000;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long to wait for the push that answers a Wuzhi command. */
+const WUZHI_REPLY_MS = 1500;
 const SOURCE_NAMES: Record<Source, string> = { bluetooth: 'Bluetooth', aux: 'AUX', idle: 'idle (no source)', other: 'another source' };
 const sameEq = (a: Eq | undefined, b: Eq) => !!a && a.mode === b.mode && (b.mode !== 6 || a.gains.every((g, i) => g === b.gains[i]));
+
+/** Set by "Disconnect and stay disconnected"; survives reloads. */
+const STAY_KEY = 'wuzhi.stayDisconnected';
+const stayDisconnected = () => loadJson(STAY_KEY) === 1;
+const setStayDisconnected = (on: boolean) => saveJson(STAY_KEY, on ? 1 : null);
 
 export class Amp {
   status: Status = 'disconnected';
@@ -57,7 +65,7 @@ export class Amp {
   private priorityRunning = false;
   private priorityGaveUp = false;
   /**
-   * Holds while a phone disconnect is in progress (dropPhone, or setSource's drop window): the amp
+   * Holds while a phone disconnect is in progress (dropPhone or setSource): the amp
    * passes through Bluetooth on purpose, so priority must not interfere. A count, so one holder's
    * end can't release another's.
    */
@@ -70,13 +78,12 @@ export class Amp {
   private transport: BleTransport | null = null;
   private client: RcspClient | null = null;
   private gainTarget: number | null = null;
-  private wuzhiWaiters: { cmd: number; resolve(d: Uint8Array): void }[] = [];
+  private wuzhiWaiters = new Set<{ cmd: number; resolve(d: Uint8Array): void }>();
   private eqSentAt = 0;
   private eqSent: Eq | null = null;
   private eqCheckTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
 
-  /** Timing knobs (src/app/timing.ts); the logger page can tune them. */
   timing: Timing = loadTiming();
 
   constructor(private ev: AmpEvents) {}
@@ -88,10 +95,6 @@ export class Amp {
   get maxGain(): number {
     const m = this.state.reportedMax;
     return m ? Math.min(this.gainLimit, m) : this.gainLimit;
-  }
-
-  static supported(): boolean {
-    return bluetoothAvailable();
   }
 
   log(text: string, kind: 'info' | 'error' = 'info'): void {
@@ -162,7 +165,7 @@ export class Amp {
       this.log(`Connected to ${this.deviceName}`);
       if (this.pollTimer) clearInterval(this.pollTimer);
       this.pollTimer = setInterval(() => void this.poll(), this.timing.pollMs);
-      // Nothing is sent on connect: AUX priority only reacts to changes (user request).
+      // Nothing is sent on connect: AUX priority only reacts to changes.
       this.prioritySuspended = false;
     } catch (e) {
       t.disconnect();
@@ -184,10 +187,6 @@ export class Amp {
     this.transport?.disconnect();
   }
 
-  get stayingDisconnected(): boolean {
-    return stayDisconnected();
-  }
-
   get hasDevice(): boolean {
     return !!this.device;
   }
@@ -202,24 +201,39 @@ export class Amp {
         last = e;
       }
     }
-    throw new Error(`authentication failed: ${last instanceof Error ? last.message : String(last)}`);
+    throw new Error(`authentication failed: ${errText(last)}`);
   }
 
   /** Re-read everything the amp reports. Each read is tried twice, so one lost frame doesn't drop the connection. */
   async refresh(): Promise<void> {
     await retryOnce(() => this.readTargetInfo());
     const s = await retryOnce(() => this.need().request(Op.GetSysInfo, Payload.sysInfoPublicAll()));
-    this.state = applySysInfo(this.state, s.payload);
-    this.changed();
+    this.update(applySysInfo(this.state, s.payload));
   }
 
   private async readTargetInfo(): Promise<void> {
-    const before = this.state;
     const t = await this.need().request(Op.GetTargetInfo, Payload.targetInfoAll());
-    this.state = applyTargetInfo(this.state, t.payload);
-    if (before.a2dp !== undefined && before.a2dp !== this.state.a2dp) {
-      this.log(this.state.a2dp ? 'A phone or computer connected for audio' : 'Bluetooth audio disconnected');
-      if (this.state.a2dp && this.pendingEq) void this.retryEq().catch(() => {});
+    this.update(applyTargetInfo(this.state, t.payload));
+  }
+
+  /**
+   * Take over what the amp reported and react to what changed. Every read and push ends here, so a
+   * change counts no matter which of them shows it first. While connecting, nothing is sent.
+   */
+  private update(state: AmpState): void {
+    const before = this.state;
+    this.state = state;
+    if (this.status === 'connected') {
+      const cable = before.auxInserted !== undefined && before.auxInserted !== state.auxInserted;
+      const phone = before.a2dp !== undefined && before.a2dp !== state.a2dp;
+      const source = before.source !== state.source ? state.source : undefined;
+      if (cable) this.log(state.auxInserted ? 'AUX cable plugged in' : 'AUX cable unplugged');
+      if (phone) this.log(state.a2dp ? 'A phone or computer connected for audio' : 'Bluetooth audio disconnected');
+      if (source) this.log(`Amp is now on ${SOURCE_NAMES[source]}`);
+      // BT audio may have started: a refused EQ is worth one more try (E1).
+      if (source || (phone && state.a2dp)) void this.retryEq().catch(() => {});
+      if (cable && state.auxInserted) void this.enforcePriority('cable plugged in');
+      if (source) void this.enforcePriority(source === 'idle' ? 'amp went idle' : 'Bluetooth took over');
     }
     this.changed();
   }
@@ -249,12 +263,12 @@ export class Amp {
         if (this.state.a2dp) {
           this.dropHolds++;
           try {
-            await c.request(Op.DisconnectClassic, new Uint8Array());
+            await c.request(Op.DisconnectClassic);
+            this.log('Disconnected the phone; the amp moves to AUX by itself');
+            if (await this.waitForSource('aux', this.timing.dropWaitMs)) return;
           } finally {
-            setTimeout(() => this.dropHolds--, this.timing.dropWaitMs);
+            this.dropHolds--;
           }
-          this.log('Disconnected the phone; the amp moves to AUX by itself');
-          if (await this.waitForSource('aux', this.timing.dropWaitMs)) return;
           this.log('The amp did not move to AUX after the phone was disconnected; switching directly', 'error');
         }
       }
@@ -295,7 +309,7 @@ export class Amp {
       await c.request(Op.Function, Uint8Array.of(FunctionId.Public, FunctionId.Bluetooth));
       await this.waitForSource('bluetooth', 2000);
     }
-    await c.request(Op.DisconnectClassic, new Uint8Array());
+    await c.request(Op.DisconnectClassic);
     for (let i = 0; i < 4 && this.state.a2dp; i++) {
       await sleep(750);
       await this.readTargetInfo();
@@ -355,7 +369,7 @@ export class Amp {
     try {
       await this.setSource('aux', false); // priority never disconnects the phone
     } catch (e) {
-      this.log(`AUX priority could not switch: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      this.log(`AUX priority could not switch: ${errText(e)}`, 'error');
     } finally {
       this.priorityRunning = false;
     }
@@ -399,20 +413,23 @@ export class Amp {
       await this.setGain(to);
       return;
     }
-    const from = this.state.volume;
-    if (from === undefined || from === 0) return;
-    if (this.gainBusy) {
-      if (this.gainTarget === 0) return; // already muting
-      // Mid-ramp: unmute goes to where the ramp was heading; the running loop sends 0 next, in one write.
-      this.unmuteTo = this.gainTarget || from;
-      this.gainTarget = 0;
-      this.log(`Muted (gain was ${this.unmuteTo})`);
-      return;
+    const from = this.gainTarget ?? this.state.volume; // mid-ramp: unmute goes to where the ramp was heading
+    if (!from || !this.state.volume) return; // gain unknown, already 0 or already muting
+    this.unmuteTo = from;
+    this.log(`Mute (gain was ${from})`);
+    await this.setGain(0); // mid-ramp this only moves the target: the running loop sends 0 next
+  }
+
+  private async writeGain(v: number): Promise<void> {
+    try {
+      await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(v))));
+    } catch (e) {
+      // The amp may have taken it and only the reply got lost. Read the gain back: a step from the old value could jump up.
+      this.state = { ...this.state, volume: undefined };
+      await this.readTargetInfo();
+      if (this.state.volume !== v) throw e;
     }
-    await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(0))));
-    this.unmuteTo = from; // only after the write: a failed mute must leave no unmute target behind
-    this.state = { ...this.state, volume: 0 };
-    this.log(`Muted (gain was ${from})`);
+    this.state = { ...this.state, volume: v };
     this.changed();
   }
 
@@ -424,23 +441,28 @@ export class Amp {
       this.gainTarget = target;
       return;
     }
-    if (this.state.volume === undefined || this.state.volume === target) return;
+    if (this.state.volume === undefined || this.state.volume === target) return this.changed(); // nothing sent: redraw the real gain
     const from = this.state.volume;
     this.gainTarget = target;
     this.gainBusy = true;
     try {
       while (this.gainTarget !== null && this.state.volume !== this.gainTarget) {
-        // Mute (target 0) drops in one write; everything else moves one step.
-        const next = this.gainTarget === 0 ? 0 : gainSteps(this.state.volume!, this.gainTarget)[0]!;
-        await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(next))));
-        this.state = { ...this.state, volume: next };
-        this.changed();
+        const now: number = this.state.volume!;
+        let next = now + Math.sign(this.gainTarget - now);
+        // Two drops go in one write: to 0 (mute), and down to the limit from above it (gain set by
+        // another app), because the guard blocks every value up there.
+        if (this.gainTarget === 0) next = 0;
+        else if (now > this.maxGain) next = this.maxGain;
+        await this.writeGain(next);
         await sleep(this.timing.gainStepMs);
       }
+    } catch (e) {
+      this.unmuteTo = null; // a failed mute leaves no unmute target behind
+      throw e;
     } finally {
       this.gainBusy = false;
       this.gainTarget = null;
-      this.log(`Gain ${from} → ${this.state.volume}`);
+      this.log(`Gain ${from} → ${this.state.volume ?? 'unknown'}`);
     }
   }
 
@@ -454,8 +476,7 @@ export class Amp {
     if (!force && sameEq(this.state.eq, eq)) return;
     this.eqSent = eq;
     this.eqSentAt = Date.now();
-    const data = Uint8Array.of(mode, ...g.map((v) => v & 0xff));
-    await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(4, data)));
+    await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(4, Uint8Array.of(mode, ...g))));
     this.scheduleEqCheck();
   }
 
@@ -468,15 +489,16 @@ export class Amp {
     this.eqCheckTimer = setTimeout(async () => {
       this.eqCheckTimer = null;
       if (!this.eqSent || this.status !== 'connected') return;
+      let state: AmpState;
       try {
         const s = await this.need().request(Op.GetSysInfo, Payload.sysInfoPublicAll());
-        this.state = applySysInfo(this.state, s.payload);
+        state = applySysInfo(this.state, s.payload);
       } catch {
         this.eqSent = null; // can't tell; the next EQ write starts over
         return;
       }
-      if (this.state.eq) this.checkEq(this.state.eq, true);
-      this.changed();
+      if (state.eq) this.checkEq(state.eq, true);
+      this.update(state);
     }, EQ_CONFIRM_MS);
   }
 
@@ -501,7 +523,6 @@ export class Amp {
       this.log('The amp did not confirm the beep change; reading it back', 'error');
       await this.readBeep(); // the push (if any) puts the amp's real value in state
     }
-    this.changed();
   }
 
   /**
@@ -520,58 +541,40 @@ export class Amp {
       throw e;
     }
     this.log(`Renamed to "${name}"; the amp restarts now`);
-    this.changed();
   }
 
   // ---------- internals ----------
   /**
    * Wuzhi commands are answered with a pushed 0xFF command, not an RCSP response frame (§12.2),
    * so `frame` is sent without waiting for a response; a push with `replyCmd` resolves the waiter.
-   * Resolves null if nothing arrives within `timeoutMs`.
+   * Resolves null if none arrives in time.
    */
-  private async wuzhiSend(frame: Uint8Array, replyCmd: number, timeoutMs = 1500): Promise<Uint8Array | null> {
+  private async wuzhiSend(frame: Uint8Array, replyCmd: number): Promise<Uint8Array | null> {
     const c = this.need();
-    let waiter!: { cmd: number; resolve(d: Uint8Array): void };
-    const reply = new Promise<Uint8Array>((resolve) => this.wuzhiWaiters.push((waiter = { cmd: replyCmd, resolve })));
-    const drop = () => (this.wuzhiWaiters = this.wuzhiWaiters.filter((w) => w !== waiter));
+    let resolve!: (d: Uint8Array) => void;
+    const reply = new Promise<Uint8Array>((r) => (resolve = r));
+    const waiter = { cmd: replyCmd, resolve };
+    this.wuzhiWaiters.add(waiter);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await c.send(Op.Custom, frame);
-    } catch (e) {
-      drop();
-      throw e;
+      const timeout = new Promise<null>((r) => (timer = setTimeout(() => r(null), WUZHI_REPLY_MS)));
+      return await Promise.race([reply, timeout]);
+    } finally {
+      clearTimeout(timer);
+      this.wuzhiWaiters.delete(waiter);
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<null>((r) => (timer = setTimeout(() => r(null), timeoutMs)));
-    const got = await Promise.race([reply, timeout]);
-    clearTimeout(timer);
-    drop();
-    return got;
   }
 
-  private handlePush(f: Parameters<typeof applyPush>[1]): void {
-    const before = this.state;
+  private handlePush(f: Frame): void {
     const { state, events } = applyPush(this.state, f);
-    this.state = state;
-    if (before.auxInserted !== undefined && before.auxInserted !== state.auxInserted) {
-      this.log(state.auxInserted ? 'AUX cable plugged in' : 'AUX cable unplugged');
-      if (state.auxInserted) void this.enforcePriority('cable plugged in');
-    }
     for (const e of events) {
       if (e.kind === 'eq') this.checkEq(e.eq);
-      if (e.kind === 'source' && e.source !== before.source) {
-        // the amp repeats this push 2–4 times; log only the change
-        this.log(`Amp is now on ${SOURCE_NAMES[e.source]}`);
-        void this.readTargetInfo().catch(() => {});
-        // A source change often means BT audio started: worth one more try (E1).
-        if (this.pendingEq) void this.retryEq().catch(() => {});
-        void this.enforcePriority(e.source === 'idle' ? 'amp went idle' : 'Bluetooth took over');
-      }
-      if (e.kind === 'wuzhi') {
-        const replyCmd = e.cmd;
-        this.wuzhiWaiters = this.wuzhiWaiters.filter((w) => (w.cmd === replyCmd ? (w.resolve(e.data), false) : true));
-      }
+      else for (const w of this.wuzhiWaiters) if (w.cmd === e.cmd) w.resolve(e.data);
     }
-    this.changed();
+    // Only on a change (the amp repeats this push 2–4 times): a phone may have come or gone, which the amp doesn't push.
+    if (state.source !== this.state.source) void this.readTargetInfo().catch(() => {});
+    this.update(state);
   }
 
   /** The amp answers an EQ write with the EQ it actually uses. A different mode means refused (E1). */
@@ -650,23 +653,6 @@ export class Amp {
 
   private changed(): void {
     this.ev.onChange();
-  }
-}
-
-const STAY_KEY = 'wuzhi.stayDisconnected';
-function stayDisconnected(): boolean {
-  try {
-    return localStorage.getItem(STAY_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-function setStayDisconnected(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(STAY_KEY, '1');
-    else localStorage.removeItem(STAY_KEY);
-  } catch {
-    /* storage unavailable: lasts for this page only */
   }
 }
 

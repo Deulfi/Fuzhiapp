@@ -1,7 +1,7 @@
 /**
  * Parsers for GetTargetInfo (0x03) and GetSysInfo (0x07) payloads.
- * Each field notes where its meaning comes from: spec tag, or "obs" = observed on a ZK-502MT
- * (see docs/OPEN_QUESTIONS.md). Unknown TLVs are kept raw.
+ * Each field notes where its meaning comes from: a tag from docs/PROTOCOL.md, or "obs" = observed on
+ * a ZK-502MT (docs/OPEN_QUESTIONS.md). Unknown TLVs are kept raw.
  */
 
 export interface Tlv {
@@ -9,21 +9,28 @@ export interface Tlv {
   data: Uint8Array;
 }
 
-/** `[len = 1 + n][type][data(n)]` repeated. Throws on a truncated or zero-length entry. */
-export function parseTlvs(b: Uint8Array): Tlv[] {
-  const out: Tlv[] = [];
+/** `[len = 1 + n][type][data(n)]` repeated. Stops at a truncated or zero-length entry and says where. */
+export function scanTlvs(b: Uint8Array): { tlvs: Tlv[]; error?: string } {
+  const tlvs: Tlv[] = [];
   let i = 0;
   while (i < b.length) {
     const len = b[i]!;
-    if (len < 1 || i + 1 + len > b.length) throw new RangeError(`bad TLV at offset ${i}`);
-    out.push({ type: b[i + 1]!, data: b.slice(i + 2, i + 1 + len) });
+    if (len < 1 || i + 1 + len > b.length) return { tlvs, error: `broken TLV at offset ${i} (len ${len})` };
+    tlvs.push({ type: b[i + 1]!, data: b.slice(i + 2, i + 1 + len) });
     i += 1 + len;
   }
-  return out;
+  return { tlvs };
+}
+
+/** scanTlvs, but a broken entry throws. */
+export function parseTlvs(b: Uint8Array): Tlv[] {
+  const { tlvs, error } = scanTlvs(b);
+  if (error) throw new RangeError(error);
+  return tlvs;
 }
 
 export const FunctionId = { Bluetooth: 0, Music: 1, Rtc: 2, Aux: 3, Fm: 4, Light: 5, FmTx: 6, Eq: 7, Public: 0xff } as const;
-export const FUNCTION_NAMES: Record<number, string> = {
+const FUNCTION_NAMES: Record<number, string> = {
   0: 'Bluetooth',
   1: 'Music (USB/SD)',
   2: 'RTC/alarm',

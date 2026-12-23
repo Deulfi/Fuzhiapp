@@ -2,8 +2,7 @@
  * Jieli RCSP link authentication (docs/PROTOCOL.md §4, [V]).
  *
  * The cipher is Bluetooth legacy-authentication function E1 (SAFER+), as published in
- * the Bluetooth Core Specification, Vol 2, Part H. Ported from the project's own
- * reference implementation `jl_auth.py`. Pure functions, no I/O.
+ * the Bluetooth Core Specification, Vol 2, Part H. Ported from docs/reference/jl_auth.py.
  */
 
 const EXP: number[] = [];
@@ -126,12 +125,13 @@ export const FIXED_ADDR = Uint8Array.from([0x11, 0x22, 0x33, 0x33, 0x22, 0x11]);
 export const AuthMsg = { Challenge: 0x00, Response: 0x01, Result: 0x02 } as const;
 /** `02 'p' 'a' 's' 's'`: the peer was accepted. */
 export const AUTH_PASS = Uint8Array.from([0x02, 0x70, 0x61, 0x73, 0x73]);
+export const isAuthPass = (b: Uint8Array): boolean => b.length === AUTH_PASS.length && b.every((v, i) => v === AUTH_PASS[i]);
 
 /** The 17-byte reply to a challenge: 0x01 followed by E1 output. */
-export function authResponse(challenge16: Uint8Array, key: Uint8Array = DEFAULT_LINK_KEY): Uint8Array {
+export function authResponse(challenge16: Uint8Array): Uint8Array {
   const out = new Uint8Array(17);
   out[0] = AuthMsg.Response;
-  out.set(e1(key, challenge16, FIXED_ADDR), 1);
+  out.set(e1(DEFAULT_LINK_KEY, challenge16, FIXED_ADDR), 1);
   return out;
 }
 

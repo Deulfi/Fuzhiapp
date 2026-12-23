@@ -1,9 +1,7 @@
 /**
- * Minimal RCSP frame encoding (docs/PROTOCOL.md §3, [D]).
+ * RCSP frame encoding (docs/PROTOCOL.md §3). Decoding is in codec.ts.
  *   FE DC BA | flags | opcode | paramLen (BE16) | params | EF
  * Host command params = sn + payload.
- * The full decoder/reassembler comes in the framing layer; this file only builds frames
- * and does a structural split, which the logger and the safety guard need.
  */
 
 export const SOF = Uint8Array.from([0xfe, 0xdc, 0xba]);
@@ -15,19 +13,16 @@ export const FLAG_COMMAND = 0x80;
 export const FLAG_EXPECT_RESPONSE = 0x40;
 
 export const Op = {
-  Data: 0x01,
   GetTargetInfo: 0x03,
-  /** SDK DisconnectClassicBluetooth, no params (§12.3); untested on this amp [I] */
+  /** Disconnect the phone's audio link, no params. Only works while the amp is on Bluetooth (OPEN_QUESTIONS S8). */
   DisconnectClassic: 0x06,
   GetSysInfo: 0x07,
   SetSysInfo: 0x08,
-  /** amp → host: SysInfo changed, same payload layout as a GetSysInfo reply [obs, not in spec] */
+  /** amp → host: SysInfo changed, same payload layout as a GetSysInfo reply (§12.1) */
   SysInfoPush: 0x09,
   Function: 0x0e,
-  /** SDK RebootDeviceCmd, one param byte 0 (§12 follow-up) [D]. Inside the OTA range, allowed only with payload `00`. */
+  /** One param byte 0. Inside the OTA opcode range; does nothing on the ZK-502MT (OPEN_QUESTIONS A8). */
   Reboot: 0xe7,
-  NotifyAppInfo: 0xd0,
-  SettingsMtu: 0xd1,
   Custom: 0xff,
 } as const;
 
@@ -95,7 +90,7 @@ export function dspFrame(cmd: number, data: Uint8Array = new Uint8Array()): Uint
   return concat(Uint8Array.of(0xaa, data.length + 1, cmd), data, Uint8Array.of(0x55));
 }
 
-/** Read-only commands used by the logger. */
+/** Payloads of the read-only commands. */
 export const Payload = {
   /** GetTargetInfo: mask FFFFFFFF, platform 00 */
   targetInfoAll: () => Uint8Array.of(0xff, 0xff, 0xff, 0xff, 0x00),

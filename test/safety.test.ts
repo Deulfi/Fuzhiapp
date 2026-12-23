@@ -7,12 +7,12 @@ import { checkOutgoing } from '../src/protocol/safety';
 const setVol = (v: number) => encodeCommand(Op.SetSysInfo, 9, concat(Uint8Array.of(0xff), tlv(1, Uint8Array.of(v))));
 
 describe('volume guard', () => {
-  it('blocks any volume write when no cap is confirmed', () => {
+  it('blocks any volume write when no cap is set', () => {
     expect(checkOutgoing(setVol(1), null).action).toBe('block');
   });
-  it('blocks above the cap, asks for confirmation at or below it', () => {
+  it('blocks above the cap, sends at or below it', () => {
     expect(checkOutgoing(setVol(11), 10).action).toBe('block');
-    expect(checkOutgoing(setVol(10), 10).action).toBe('confirm');
+    expect(checkOutgoing(setVol(10), 10).action).toBe('write');
   });
   it('finds a volume TLV after another TLV', () => {
     const p = concat(Uint8Array.of(0xff), tlv(0x0b, new Uint8Array(8)), tlv(1, Uint8Array.of(30)));
@@ -43,7 +43,7 @@ describe('other rules', () => {
     expect(checkOutgoing(AUTH_PASS, null).action).toBe('allow');
   });
   it('allows only the plain reboot inside the OTA range', () => {
-    expect(checkOutgoing(encodeCommand(Op.Reboot, 1, Uint8Array.of(0)), null).action).toBe('confirm');
+    expect(checkOutgoing(encodeCommand(Op.Reboot, 1, Uint8Array.of(0)), null).action).toBe('write');
     expect(checkOutgoing(encodeCommand(Op.Reboot, 1, Uint8Array.of(1)), null).action).toBe('block');
     expect(checkOutgoing(encodeCommand(Op.Reboot, 1), null).action).toBe('block');
   });
@@ -51,12 +51,12 @@ describe('other rules', () => {
     expect(checkOutgoing(encodeCommand(0xe1, 1), null).action).toBe('block');
     expect(checkOutgoing(encodeCommand(0xe8, 1), null).action).toBe('block');
   });
-  it('asks for confirmation on state-changing or unknown commands', () => {
-    expect(checkOutgoing(encodeCommand(Op.Function, 1, Uint8Array.of(0xff, 3)), null).action).toBe('confirm');
-    expect(checkOutgoing(encodeCommand(Op.Custom, 1, fromHex('aa030d0a0a55')), null).action).toBe('confirm');
-    expect(checkOutgoing(encodeCommand(0x42, 1), null).action).toBe('confirm');
-    expect(checkOutgoing(encodeRaw(0x00, Op.Custom, Uint8Array.of(0, 1, 0xaa)), null).action).toBe('confirm');
-    expect(checkOutgoing(encodeRaw(0x00, Op.Custom, Uint8Array.of(1, 1)), null).action).toBe('confirm');
+  it('marks state-changing and unknown commands as writes', () => {
+    expect(checkOutgoing(encodeCommand(Op.Function, 1, Uint8Array.of(0xff, 3)), null).action).toBe('write');
+    expect(checkOutgoing(encodeCommand(Op.Custom, 1, fromHex('aa030d0a0a55')), null).action).toBe('write');
+    expect(checkOutgoing(encodeCommand(0x42, 1), null).action).toBe('write');
+    expect(checkOutgoing(encodeRaw(0x00, Op.Custom, Uint8Array.of(0, 1, 0xaa)), null).action).toBe('write');
+    expect(checkOutgoing(encodeRaw(0x00, Op.Custom, Uint8Array.of(1, 1)), null).action).toBe('write');
   });
   it('allows a bare ack (status 0, sn, no payload)', () => {
     expect(checkOutgoing(encodeRaw(0x00, Op.Custom, Uint8Array.of(0, 1)), null).action).toBe('allow');
@@ -72,18 +72,18 @@ describe('Wuzhi settings commands (§12.2)', () => {
   });
   it('allows only the read form of the 7-band EQ frame', () => {
     expect(checkOutgoing(custom('00 01 00 00'), null).action).toBe('allow');
-    expect(checkOutgoing(custom('00 02 00 00'), null).action).toBe('confirm');
+    expect(checkOutgoing(custom('00 02 00 00'), null).action).toBe('write');
   });
   it('caps the beep volume like the main volume', () => {
     expect(checkOutgoing(custom('aa 03 02 01 05 55'), null).action).toBe('block');
     expect(checkOutgoing(custom('aa 03 02 01 0b 55'), 10).action).toBe('block');
-    expect(checkOutgoing(custom('aa 03 02 01 0a 55'), 10).action).toBe('confirm');
+    expect(checkOutgoing(custom('aa 03 02 01 0a 55'), 10).action).toBe('write');
     expect(checkOutgoing(custom('aa 04 02 01 0a 00 55'), 30).action).toBe('block');
   });
-  it('asks before power-off, pairing, rename, TWS and disconnect', () => {
+  it('marks power-off, pairing, rename, TWS and disconnect as writes', () => {
     for (const q of ['aa 01 04 55', 'aa 06 03 01 31 31 31 31 55', 'aa 03 05 41 42 55', 'aa 01 0b 55']) {
-      expect(checkOutgoing(custom(q), null).action).toBe('confirm');
+      expect(checkOutgoing(custom(q), null).action).toBe('write');
     }
-    expect(checkOutgoing(encodeCommand(Op.DisconnectClassic, 1), null).action).toBe('confirm');
+    expect(checkOutgoing(encodeCommand(Op.DisconnectClassic, 1), null).action).toBe('write');
   });
 });

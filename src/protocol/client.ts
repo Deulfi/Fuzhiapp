@@ -2,9 +2,8 @@
  * RCSP client on top of a `Link` (after the auth handshake).
  * - assigns sequence numbers (1 byte, wraps)
  * - matches replies to requests by (opcode, sn), with a timeout (spec default 2 s)
- * - acknowledges device-initiated commands that ask for a reply (D6). The ack is a bare
- *   response: flags 0x00, same opcode, params [status 0][device sn]. Whether the amp wants more
- *   than that is [I].
+ * - acknowledges device-initiated commands that ask for a reply with a bare response:
+ *   flags 0x00, same opcode, params [status 0][device sn]
  */
 import { FrameReassembler, type Frame } from './codec';
 import { encodeCommand, encodeRaw } from './frame';
@@ -34,13 +33,10 @@ export interface ClientOptions {
 interface Pending {
   resolve(f: Frame): void;
   reject(e: unknown): void;
-  /** Started only once the write has completed, so time spent before sending (e.g. a
-   * confirmation dialog in the guard) can't cause a false timeout. */
+  /** Started once the write has completed, so a slow write can't cause a false timeout. */
   timer: ReturnType<typeof setTimeout> | null;
   sentAt: number | null;
 }
-
-const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 export function ackFor(f: Frame): Uint8Array {
   return encodeRaw(0x00, f.opcode, Uint8Array.of(0x00, f.sn));
@@ -86,7 +82,7 @@ export class RcspClient {
   }
 
   /** Send a command that expects a reply; resolves with the reply frame (status 0). */
-  async request(opcode: number, payload: Uint8Array = new Uint8Array(), timeoutMs = this.timeoutMs): Promise<Frame> {
+  async request(opcode: number, payload: Uint8Array = new Uint8Array()): Promise<Frame> {
     const sn = this.takeSn();
     const key = `${opcode}:${sn}`;
     let entry!: Pending;
@@ -105,12 +101,12 @@ export class RcspClient {
       throw e;
     }
     if (this.pending.get(key) === entry) {
-      entry.sentAt = now();
+      entry.sentAt = performance.now();
       entry.timer = setTimeout(() => {
         this.settle(key, entry)?.reject(
-          new RcspTimeoutError(`no reply to opcode 0x${opcode.toString(16)} sn ${sn} within ${timeoutMs} ms`),
+          new RcspTimeoutError(`no reply to opcode 0x${opcode.toString(16)} sn ${sn} within ${this.timeoutMs} ms`),
         );
-      }, timeoutMs);
+      }, this.timeoutMs);
     }
     const f = await reply;
     if (f.status !== 0) throw new RcspStatusError(f);
@@ -134,7 +130,7 @@ export class RcspClient {
     if (!f.isCommand) {
       const key = `${f.opcode}:${f.sn}`;
       const p = this.pending.get(key);
-      const rtt = p?.sentAt != null ? Math.round(now() - p.sentAt) : undefined;
+      const rtt = p?.sentAt != null ? Math.round(performance.now() - p.sentAt) : undefined;
       this.ev.onFrame?.(f, !!p, rtt);
       if (p) this.settle(key, p)?.resolve(f);
       return;

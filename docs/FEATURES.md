@@ -1,8 +1,8 @@
 # Features: web app and ESP32 bridge
 
-One list of what each part of the project does, so it doesn't have to be explained again in every session or issue. The web app (PWA) and the logger live on `main`; the ESP32 bridge lives on the `esphome-bridge` branch.
+What each part of the project does. The web app (PWA) and the logger live on `main`; the ESP32 bridge lives on the `esphome-bridge` branch.
 
-**Keeping it current:** whoever adds, changes or tests a feature updates its row in the same change. Add a row for a new feature, even if only one side has it. Keep notes short; details belong in the linked docs.
+When you add, change or test a feature, update its row in the same change. Keep notes short; details belong in the linked docs.
 
 Marks:
 
@@ -11,7 +11,6 @@ Marks:
 - **wanted**: asked for, not built yet
 - **no**: not planned, with the reason in the notes
 - **n/a**: doesn't apply to this side
-- **?**: not checked yet; the side's own session should fill it in
 
 ## Connection
 
@@ -56,7 +55,7 @@ Marks:
 | Feature | PWA | Bridge | Notes |
 |---|---|---|---|
 | Presets by name | yes | yes | Normal, Rock, Pop, Classical, Jazz, Country, User |
-| User curve, 10 bands, ±12 dB | yes | yes | |
+| User curve, 10 bands, ±12 dB | yes | yes | Up to ±8 dB confirmed by reading it back (OPEN_QUESTIONS S6) |
 | Notice when the amp refuses the EQ, and retry | yes | built | After power-on the amp keeps Normal until Bluetooth audio has played once |
 | Skip an EQ that is already set | yes | yes | Bridge: same preset is not sent again |
 

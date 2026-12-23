@@ -1,8 +1,10 @@
 /**
- * Timing knobs for behaviour that depends on how fast the amp and the phone react.
+ * Timing for behaviour that depends on how fast the amp and the phone react.
  * Defaults are what worked on a ZK-502MT. The logger page can change them; the app reads
  * them at start (same browser storage), so tuned values apply to both.
  */
+import { loadJson, saveJson } from '../util';
+
 export interface Timing {
   /** wait after the amp moves to Bluetooth before AUX priority switches back */
   priorityDelayMs: number;
@@ -52,18 +54,6 @@ export function clampTiming(t: Partial<Record<keyof Timing, unknown>>): Timing {
   return out;
 }
 
-export function loadTiming(): Timing {
-  try {
-    return clampTiming(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Timing>);
-  } catch {
-    return { ...DEFAULT_TIMING };
-  }
-}
+export const loadTiming = (): Timing => clampTiming(loadJson<Partial<Timing>>(KEY) ?? {});
 
-export function saveTiming(t: Timing): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(t));
-  } catch {
-    /* storage unavailable */
-  }
-}
+export const saveTiming = (t: Timing): void => saveJson(KEY, t);

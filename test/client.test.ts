@@ -68,7 +68,7 @@ describe('RcspClient', () => {
     await expect(p).rejects.toThrow(RcspTimeoutError);
   });
 
-  it('does not time out while the write itself is slow (seen: confirm dialog before sending)', async () => {
+  it('does not time out while the write itself is slow', async () => {
     let listener: ((b: Uint8Array) => void) | null = null;
     const link: Link = {
       async write(b) {

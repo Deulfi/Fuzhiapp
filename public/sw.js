@@ -1,5 +1,4 @@
 // Offline cache for the app shell. Network first, so updates show up; cache as fallback.
-// v2: shell assets cached on install, navigation-only fallback, only good responses cached.
 const CACHE = 'amp-control-v2';
 const SHELL = ['./', './index.html', './logger.html', './manifest.webmanifest', './icon.svg'];
 
@@ -46,7 +45,6 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  // Older caches are dropped, and so are hashed assets the current pages no longer load (older builds).
   e.waitUntil(
     (async () => {
       const ks = await caches.keys();

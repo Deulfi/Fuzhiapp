@@ -1,5 +1,6 @@
-import { BLUETOOTH_OFF } from '../ble/transport';
+import { BLUETOOTH_OFF, bluetoothAvailable } from '../ble/transport';
 import { EQ_NAMES } from '../protocol/info';
+import { errText } from '../util';
 import { Amp, EQ_GAIN_LIMIT } from './amp';
 import { loadProfiles, loadSettings, newId, saveProfiles, saveSettings, type Profile } from './profiles';
 
@@ -8,7 +9,7 @@ const BANDS = ['31', '63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 const USER_MODE = 6;
 
 const settings = loadSettings();
-let store = loadProfiles();
+const store = loadProfiles();
 let draggingGain = false;
 let draggingBand = false;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -19,8 +20,6 @@ amp.dropPhoneOnAux = settings.dropPhoneOnAux;
 amp.auxPriority = settings.auxPriority;
 
 // ---------- helpers ----------
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
 function toast(text: string, kind: 'info' | 'error' = 'info') {
   const t = $('toast');
   t.textContent = text;
@@ -86,7 +85,7 @@ function render() {
   const mute = $<HTMLButtonElement>('btn-mute');
   mute.textContent = amp.muted ? `Unmute (${Math.min(amp.unmuteGain!, amp.maxGain)})` : 'Mute';
   mute.classList.toggle('on', amp.muted);
-  mute.disabled = amp.status !== 'connected' || s.volume === undefined || (s.volume === 0 && !amp.muted);
+  mute.disabled = s.volume === undefined || (s.volume === 0 && !amp.muted);
 
   // eq
   const eq = s.eq;
@@ -147,7 +146,7 @@ function buildEq() {
     presets.appendChild(b);
   });
   const bands = $('eq-bands');
-  BANDS.forEach((label, i) => {
+  BANDS.forEach((label) => {
     const wrap = document.createElement('div');
     wrap.className = 'band';
     const val = document.createElement('span');
@@ -236,19 +235,23 @@ async function applyProfile(p: Profile) {
   toast(`Applied "${p.name}"`);
 }
 
+async function autoApply() {
+  const p = store.profiles.find((x) => x.id === store.autoApplyId);
+  if (p) await applyProfile(p);
+}
+
 // ---------- connect ----------
 async function connect(all = false) {
   await act(async () => {
     if (all || !amp.hasDevice) await amp.choose(all);
     else await amp.connect();
-    const auto = store.profiles.find((p) => p.id === store.autoApplyId);
-    if (auto) await applyProfile(auto);
+    await autoApply();
   });
 }
 
 // ---------- wire up ----------
 function init() {
-  if (!Amp.supported()) {
+  if (!bluetoothAvailable()) {
     $('no-bt').hidden = false;
     $<HTMLButtonElement>('btn-connect').disabled = true;
     $<HTMLButtonElement>('btn-connect-all').hidden = true;
@@ -319,7 +322,7 @@ function init() {
     void act(() => amp.readBeep());
   });
   $('btn-gain-limit').addEventListener('click', () => {
-    const v = Number($<HTMLInputElement>('gain-limit').value);
+    const v = $<HTMLInputElement>('gain-limit').valueAsNumber; // NaN when empty
     if (!Number.isInteger(v) || v < 0 || v > 255) return toast('Gain limit must be a whole number from 0 to 255.', 'error');
     amp.gainLimit = settings.gainLimit = v;
     saveSettings(settings);
@@ -349,9 +352,7 @@ function init() {
   render();
   // Coming back from the logger (or a reload): reconnect without the chooser if the browser allows it.
   void amp.autoConnect().then(async (ok) => {
-    if (!ok) return;
-    const auto = store.profiles.find((p) => p.id === store.autoApplyId);
-    if (auto) await act(() => applyProfile(auto));
+    if (ok) await act(autoApply);
   });
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     void navigator.serviceWorker.register('./sw.js').catch(() => {});

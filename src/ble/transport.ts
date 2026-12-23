@@ -5,10 +5,11 @@
  * - Every outgoing write goes through the caller-supplied `guard` first.
  */
 import type { Link } from '../protocol/handshake';
+import { errText, sleep } from '../util';
 
-export const SERVICE_UUID = '0000ae00-0000-1000-8000-00805f9b34fb';
-export const WRITE_UUID = '0000ae01-0000-1000-8000-00805f9b34fb';
-export const NOTIFY_UUID = '0000ae02-0000-1000-8000-00805f9b34fb';
+const SERVICE_UUID = '0000ae00-0000-1000-8000-00805f9b34fb';
+const WRITE_UUID = '0000ae01-0000-1000-8000-00805f9b34fb';
+const NOTIFY_UUID = '0000ae02-0000-1000-8000-00805f9b34fb';
 
 export type ScanFilter = 'all' | 'service' | 'name';
 export type WriteMode = 'auto' | 'with-response' | 'without-response';
@@ -46,7 +47,7 @@ export function rememberDevice(d: BluetoothDevice): void {
 
 /** Whether this browser can reconnect without the chooser at all. */
 export function canReconnectSilently(): boolean {
-  return typeof navigator !== 'undefined' && !!(navigator.bluetooth as Bluetooth & { getDevices?: unknown })?.getDevices;
+  return !!navigator.bluetooth?.getDevices;
 }
 
 /**
@@ -54,7 +55,7 @@ export function canReconnectSilently(): boolean {
  * Chrome only has this when its permissions backend supports it; elsewhere it returns null.
  */
 export async function knownDevice(): Promise<BluetoothDevice | null> {
-  const bt = typeof navigator !== 'undefined' ? (navigator.bluetooth as Bluetooth & { getDevices?: () => Promise<BluetoothDevice[]> }) : undefined;
+  const bt = typeof navigator !== 'undefined' ? navigator.bluetooth : undefined;
   if (!bt?.getDevices) return null;
   try {
     const id = localStorage.getItem(LAST_DEVICE_KEY);
@@ -73,7 +74,7 @@ export const BLUETOOTH_OFF = 'Bluetooth seems to be off. Turn it on and try agai
  */
 export async function bluetoothState(): Promise<'on' | 'off' | 'unknown'> {
   try {
-    const bt = navigator.bluetooth as Bluetooth & { getAvailability?: () => Promise<boolean> };
+    const bt = navigator.bluetooth;
     if (!bt?.getAvailability) return 'unknown';
     return (await bt.getAvailability()) ? 'on' : 'off';
   } catch {
@@ -85,9 +86,8 @@ export async function bluetoothState(): Promise<'on' | 'off' | 'unknown'> {
  * Resolve true when the device's advertisement is received, false after `timeoutMs` or when the
  * browser has no watchAdvertisements() (then the caller just tries to connect anyway).
  */
-export async function waitForAdvertisement(device: BluetoothDevice, timeoutMs: number): Promise<boolean> {
-  const d = device as BluetoothDevice & { watchAdvertisements?: (o?: { signal?: AbortSignal }) => Promise<void> };
-  if (!d.watchAdvertisements) return false;
+async function waitForAdvertisement(device: BluetoothDevice, timeoutMs: number): Promise<boolean> {
+  if (!device.watchAdvertisements) return false;
   const ac = new AbortController();
   let onAdv: (() => void) | undefined;
   try {
@@ -96,7 +96,7 @@ export async function waitForAdvertisement(device: BluetoothDevice, timeoutMs: n
       device.addEventListener('advertisementreceived', onAdv);
       setTimeout(() => resolve(false), timeoutMs);
     });
-    await d.watchAdvertisements({ signal: ac.signal });
+    await device.watchAdvertisements({ signal: ac.signal });
     return await seen;
   } catch {
     return false;
@@ -106,7 +106,7 @@ export async function waitForAdvertisement(device: BluetoothDevice, timeoutMs: n
   }
 }
 
-const props = (c:BluetoothRemoteGATTCharacteristic) =>
+const props = (c: BluetoothRemoteGATTCharacteristic) =>
   Object.entries({
     read: c.properties.read,
     write: c.properties.write,
@@ -170,7 +170,7 @@ export class BleTransport implements Link {
         return await server.getPrimaryService(SERVICE_UUID);
       } catch (e) {
         last = e;
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errText(e);
         this.ev.onInfo(`connect attempt ${attempt} failed: ${msg}`);
         if (attempt === 3) break;
         if (/range/i.test(msg)) {
@@ -178,9 +178,9 @@ export class BleTransport implements Link {
           const seen = await waitForAdvertisement(this.device, 10_000);
           this.ev.onInfo(seen ? 'amp seen, connecting again' : 'no advertisement seen; trying again shortly');
           // Browsers without watchAdvertisements() return at once: give the stack time instead.
-          if (!seen) await new Promise((r) => setTimeout(r, 1500 * attempt));
+          if (!seen) await sleep(1500 * attempt);
         } else {
-          await new Promise((r) => setTimeout(r, 800));
+          await sleep(800);
         }
       }
     }

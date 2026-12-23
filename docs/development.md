@@ -23,6 +23,7 @@ index.html, src/app/      the app
   profiles.ts             profiles and settings in localStorage
   timing.ts               tunable delays, shared with the logger
 logger.html, src/logger/  the protocol logger
+src/identity/             the logger's device identity report
 src/protocol/             protocol code, no DOM
   auth.ts                 E1 / SAFER+ authentication
   handshake.ts            the 5-step auth exchange
@@ -33,6 +34,7 @@ src/protocol/             protocol code, no DOM
   wuzhi.ts                Wuzhi `AA len cmd data 55` frames
   safety.ts               the outgoing guard
 src/ble/transport.ts      Web Bluetooth: GATT, chunked writes, remembered device
+src/util.ts               error text, sleep, localStorage
 public/                   PWA manifest, icon, service worker
 test/                     unit tests; most use frames captured from a real ZK-502MT
 docs/                     this folder
@@ -54,8 +56,8 @@ The layers only depend downwards: `app` → `protocol` and `ble`; `protocol` has
 
 ## Adding another model
 
-1. Connect with the logger, press "Read model (product code)", and save the log.
-2. Go through the read-only queries and the write tests one by one, with notes.
+1. Connect with the logger, press "Model (01)", and save the log.
+2. Try the buttons under "Read (no changes)", then source, gain, EQ and the amp settings, one by one and with notes.
 3. Add the findings to OPEN_QUESTIONS.md (redact the Bluetooth address and ID string).
 4. If the model needs different screens, key them on the product code from the model query. The ZK-502MT reports `002`.
 

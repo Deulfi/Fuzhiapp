@@ -1,11 +1,11 @@
-import { AUTH_PASS } from '../protocol/auth';
+import { isAuthPass } from '../protocol/auth';
 import { BleTransport, bluetoothAvailable, canReconnectSilently, knownDevice, pickDevice, rememberDevice, type ScanFilter, type WriteMode } from '../ble/transport';
 import { RcspClient } from '../protocol/client';
 import type { Frame } from '../protocol/codec';
 import { FLAG_COMMAND, HEADER_LEN, Op, Payload, concat, encodeRaw, tlv } from '../protocol/frame';
 import { beepSet, btNameFrame, describeWuzhi, pairingSet, sourceSelect, wuzhiRead, WuzhiCmd } from '../protocol/wuzhi';
 import { runHandshake } from '../protocol/handshake';
-import { fromHex, toHex } from '../protocol/hex';
+import { fromHex, hexByte, toHex } from '../protocol/hex';
 import {
   FunctionId,
   describeSysInfo,
@@ -14,29 +14,28 @@ import {
   functionName,
   parseSysInfo,
   parseTargetInfo,
+  scanTlvs,
+  type Tlv,
 } from '../protocol/info';
-import { checkOutgoing, type Verdict } from '../protocol/safety';
+import { checkOutgoing } from '../protocol/safety';
 import { mountIdentityPanel } from '../identity/panel';
-import { parseTlvs as parseIdTlvs, scrub, type Tlv as IdTlv } from '../identity/identity';
+import { scrub } from '../identity/identity';
 import { applyPush, applySysInfo, applyTargetInfo, wantsAux, type AmpState } from '../app/state';
 import { clampTiming, DEFAULT_TIMING, loadTiming, saveTiming, TIMING_LIMITS, type Timing } from '../app/timing';
+import { errText, loadJson, saveJson, sleep } from '../util';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const CAP_KEY = 'rcsp-logger.volumeCap';
+const CONN_KEY = 'rcsp-logger.connection';
 
 // ---------- state ----------
 let transport: BleTransport | null = null;
 let client: RcspClient | null = null;
 let authed = false;
-let volumeCap: number | null = loadCap();
-let lastVolume: number | null = null;
-let lastEqGains: number[] | null = null;
-let lastEqMode: number | null = null;
-/** Max volume the amp reports (target info type 1). Shown only: other models may go higher. */
-let deviceMaxVolume: number | null = null;
-/** The guard's limit is the user's cap alone. */
-const effectiveCap = () => volumeCap;
-const CONN_KEY = 'rcsp-logger.connection';
+/** The user's limit for gain and beep volume. The amp's own maximum is only shown: other models may go higher. */
+let volumeCap = loadJson<number>(CAP_KEY);
+/** What the amp last reported. */
+let ampState: AmpState = {};
 let t0 = performance.now();
 /**
  * sn of the watch poll in flight, or null. Only that poll's own TX/RX/DEC lines are hidden (only
@@ -76,31 +75,27 @@ function log(kind: Kind, text: string, sub?: string) {
   ol.appendChild(li);
   if (stick) ol.scrollTop = ol.scrollHeight;
 }
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const hx = (n: number) => n.toString(16).padStart(2, '0');
 
 /** Structural description of raw bytes (used for TX and raw RX lines). */
 function describeRaw(b: Uint8Array): string {
   if (b.length === 17 && b[0] === 0x00) return 'auth: challenge';
   if (b.length === 17 && b[0] === 0x01) return 'auth: response';
-  if (b.length === AUTH_PASS.length && b.every((v, i) => v === AUTH_PASS[i])) return 'auth: pass';
+  if (isAuthPass(b)) return 'auth: pass';
   if (b.length >= HEADER_LEN && b[0] === 0xfe && b[1] === 0xdc && b[2] === 0xba) {
     const flags = b[3]!;
     const len = (b[5]! << 8) | b[6]!;
     const total = HEADER_LEN + len + 1;
     const kind = flags & FLAG_COMMAND ? 'command' : 'response';
-    const parts = [`${kind}`, `op ${hx(b[4]!)}`];
-    if (kind === 'response' && len >= 2) parts.push(`status ${hx(b[7]!)}`, `sn ${hx(b[8]!)}`);
-    if (kind === 'command' && len >= 1) parts.push(`sn ${hx(b[7]!)}`);
+    const parts = [kind, `op ${hexByte(b[4]!)}`];
+    const params = Math.min(len, b.length - HEADER_LEN); // those in this piece; the rest may follow in the next
+    if (kind === 'response' && params >= 2) parts.push(`status ${hexByte(b[7]!)}`, `sn ${hexByte(b[8]!)}`);
+    if (kind === 'command' && params >= 1) parts.push(`sn ${hexByte(b[7]!)}`);
     if (b.length < total) parts.push(`(continues: ${b.length}/${total} B)`);
     else if (b.length > total) parts.push(`(+${b.length - total} B after EF)`);
     return parts.join(', ');
   }
   return `${b.length} B (continuation or unframed)`;
 }
-
-/** Wuzhi frame `AA len cmd data 55` (DSP §7 / settings §12), if the payload is one. */
-const describeDsp = describeWuzhi;
 
 /** Meaning of a decoded frame's payload, where we know it. */
 function describePayload(f: Frame): string {
@@ -111,14 +106,17 @@ function describePayload(f: Frame): string {
   } catch (e) {
     return `could not parse: ${errText(e)}`;
   }
-  if (f.opcode === Op.Custom) return describeDsp(f.payload) ?? (f.payload.length ? `payload [${toHex(f.payload)}]` : 'empty payload');
+  if (f.opcode === Op.Custom) {
+    const wuzhi = describeWuzhi(f.payload);
+    if (wuzhi) return wuzhi;
+  }
   return f.payload.length ? `payload [${toHex(f.payload)}]` : 'empty payload';
 }
 
 // ---------- guard ----------
-/** Blocks what the guard blocks (OTA, volume above the cap, malformed frames). No dialogs. */
+/** Every write passes here: throws on OTA commands, volume above the cap and malformed frames. */
 function guard(bytes: Uint8Array) {
-  const v = checkOutgoing(bytes, effectiveCap());
+  const v = checkOutgoing(bytes, volumeCap);
   if (v.action === 'block') throw new Error(`blocked: ${v.reason}`);
 }
 
@@ -136,11 +134,12 @@ function setConn(state: 'disconnected' | 'connecting' | 'connected') {
   document.querySelectorAll<HTMLButtonElement>('.needs-conn').forEach((b) => (b.disabled = !on));
   if (!on) ampState = {};
   renderStatus();
+  renderGain();
 }
 
 const SOURCE_TEXT: Record<string, string> = { bluetooth: 'Bluetooth', aux: 'AUX', idle: 'Idle', other: 'Other (Music/USB?)' };
 
-/** The tiles at the top: what the amp last reported. */
+/** Everything that shows what the amp last reported. */
 function renderStatus() {
   const s = ampState;
   const src = s.source;
@@ -150,9 +149,11 @@ function renderStatus() {
   $('tile-phone').className = 'tile' + (s.a2dp ? ' ok' : '');
   $('st-aux').textContent = s.auxInserted === undefined ? '–' : s.auxInserted ? 'Plugged in' : 'Not plugged in';
   $('tile-aux').className = 'tile' + (s.auxInserted ? ' ok' : '');
-  const vol = s.volume ?? lastVolume;
-  $('st-gain').textContent = vol === undefined || vol === null ? '–' : String(vol);
+  $('st-gain').textContent = String(s.volume ?? '–');
+  $('st-cap').textContent = `cap ${volumeCap ?? 'none'}${s.reportedMax !== undefined ? `, amp max ${s.reportedMax}` : ''}`;
   $('st-eq').textContent = s.eq ? eqName(s.eq.mode) : '–';
+  $('last-vol').textContent = String(s.volume ?? '?');
+  $('last-eq').textContent = s.eq ? `${eqName(s.eq.mode)}, gains [${s.eq.gains.join(' ')}]` : '?';
   document.querySelectorAll<HTMLButtonElement>('button.src').forEach((b) => b.classList.toggle('active', b.dataset.src === src));
 }
 function setAuth(state: 'none' | 'running' | 'ok' | 'failed') {
@@ -161,42 +162,25 @@ function setAuth(state: 'none' | 'running' | 'ok' | 'failed') {
   if (state === 'failed') $('tile-amp').className = 'tile bad';
 }
 function renderCap() {
-  $('st-cap').textContent = `cap ${volumeCap ?? 'none'}${deviceMaxVolume !== null ? `, amp max ${deviceMaxVolume}` : ''}`;
-  $<HTMLInputElement>('cap').value = volumeCap === null ? '' : String(volumeCap);
+  $<HTMLInputElement>('cap').value = String(volumeCap ?? '');
+  renderStatus();
+  renderGain();
   updatePreview();
 }
-function loadCap(): number | null {
-  try {
-    const v = localStorage.getItem(CAP_KEY);
-    return v === null ? null : Number(v);
-  } catch {
-    return null;
-  }
+function setCap(cap: number | null) {
+  volumeCap = cap;
+  saveJson(CAP_KEY, cap);
+  log('NOTE', cap === null ? 'volume cap cleared (volume writes blocked)' : `volume cap set to ${cap}`);
+  renderCap();
 }
 /** Device filter and name prefixes survive reloads (the amp's name can change via rename). */
 function loadConnSettings() {
-  try {
-    const s = JSON.parse(localStorage.getItem(CONN_KEY) ?? 'null') as { filter?: string; prefixes?: string } | null;
-    if (s?.filter) $<HTMLSelectElement>('filter').value = s.filter;
-    if (s?.prefixes) $<HTMLInputElement>('prefixes').value = s.prefixes;
-  } catch {
-    /* storage unavailable: defaults */
-  }
+  const s = loadJson<{ filter?: string; prefixes?: string }>(CONN_KEY);
+  if (s?.filter) $<HTMLSelectElement>('filter').value = s.filter;
+  if (s?.prefixes) $<HTMLInputElement>('prefixes').value = s.prefixes;
 }
 function saveConnSettings() {
-  try {
-    localStorage.setItem(CONN_KEY, JSON.stringify({ filter: $<HTMLSelectElement>('filter').value, prefixes: $<HTMLInputElement>('prefixes').value }));
-  } catch {
-    /* storage unavailable */
-  }
-}
-function saveCap() {
-  try {
-    if (volumeCap === null) localStorage.removeItem(CAP_KEY);
-    else localStorage.setItem(CAP_KEY, String(volumeCap));
-  } catch {
-    /* storage unavailable: cap lasts for this page only */
-  }
+  saveJson(CONN_KEY, { filter: $<HTMLSelectElement>('filter').value, prefixes: $<HTMLInputElement>('prefixes').value });
 }
 
 // ---------- connection ----------
@@ -238,13 +222,13 @@ async function connect(known?: BluetoothDevice) {
           if (f.isCommand) return; // pushes are logged by onPush
           if (isQuietFrame(f)) return onReply(f); // watch poll: only changes are logged
           const how = matched ? (rtt !== undefined ? ` (${rtt} ms)` : '') : ' (unmatched)';
-          log('DEC', `reply op ${hx(f.opcode)} sn ${hx(f.sn)} status ${hx(f.status!)}${how}`, describePayload(f));
+          log('DEC', `reply op ${hexByte(f.opcode)} sn ${hexByte(f.sn)} status ${hexByte(f.status!)}${how}`, describePayload(f));
           onReply(f);
         },
         onPush: (f) => {
           log(
             'PUSH',
-            `device command op ${hx(f.opcode)} sn ${hx(f.sn)}${f.expectsResponse ? ', wants reply' : ''}`,
+            `device command op ${hexByte(f.opcode)} sn ${hexByte(f.sn)}${f.expectsResponse ? ', wants reply' : ''}`,
             describePayload(f) + (f.expectsResponse ? (client?.autoAck ? '; acking' : '; NOT acked (option off)') : ''),
           );
           for (const l of pushListeners) l(f.opcode, f.payload);
@@ -322,8 +306,8 @@ async function request(opcode: number, payload: Uint8Array): Promise<Frame | nul
   }
 }
 
-/** TLVs from every GetTargetInfo reply seen, to know which bytes identify this amp. */
-let privateTlvs: IdTlv[] = [];
+/** Every distinct address (type 2) and ID string (type 3) TLV seen, to redact them in exports. */
+const privateTlvs = new Map<string, Tlv>();
 
 /**
  * The log as text for copy/download. Unless the box is ticked, the Bluetooth address, the
@@ -333,7 +317,7 @@ function exportText(): string {
   const text = lines.join('\n');
   if ($<HTMLInputElement>('export-private').checked) return text;
   const pin = /(aa 06 (?:03|13) 0[01])((?: [0-9a-f]{2}){4})/g;
-  return `${scrub(text, privateTlvs).replace(pin, '$1 xx xx xx xx')}\n(Bluetooth address, ID string and pairing code redacted.)`;
+  return `${scrub(text, [...privateTlvs.values()]).replace(pin, '$1 xx xx xx xx')}\n(Bluetooth address, ID string and pairing code redacted.)`;
 }
 
 // ---------- SDK probes (docs/SDK_EXTRAS.md §2), all read-only ----------
@@ -348,7 +332,7 @@ const PROBES: Probe[] = [
   { name: 'Low-latency settings (D5)', opcode: 0xd5, payload: [] },
   { name: 'Headset-style settings (C1)', opcode: 0xc1, payload: [0xff, 0xff, 0xff, 0xff] },
   ...[0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x16].map((fn) => ({
-    name: `Attributes of function ${fn.toString(16).padStart(2, '0')} (07)`,
+    name: `Attributes of function ${hexByte(fn)} (07)`,
     opcode: Op.GetSysInfo,
     payload: [fn, 0xff, 0xff, 0xff, 0xff],
   })),
@@ -365,7 +349,7 @@ async function runProbe(p: Probe): Promise<string> {
   if (!client) return `${p.name}: not connected`;
   try {
     const f = await client.request(p.opcode, Uint8Array.from(p.payload));
-    return `${p.name}: status ${hx(f.status!)}, ${f.payload.length ? `${f.payload.length} B: ${toHex(f.payload)}` : 'empty reply'}`;
+    return `${p.name}: status ${hexByte(f.status!)}, ${f.payload.length ? `${f.payload.length} B: ${toHex(f.payload)}` : 'empty reply'}`;
   } catch (e) {
     return `${p.name}: ${errText(e)}`;
   }
@@ -398,7 +382,6 @@ function renderProbes() {
 const pushListeners = new Set<(opcode: number, payload: Uint8Array) => void>();
 
 // ---------- AUX priority test (same rule as the app: src/app/state.ts wantsAux) ----------
-let ampState: AmpState = {};
 let priorityLast = 0;
 let priorityRecheck: ReturnType<typeof setTimeout> | undefined;
 
@@ -513,10 +496,10 @@ async function watchReconnect(device: BluetoothDevice) {
   log('INFO', 'watch: reconnecting every 3 s for up to 60 s');
   try {
     const end = performance.now() + 60_000;
-    await new Promise((r) => setTimeout(r, 2000));
+    await sleep(2000);
     while (watchTimer && !client && performance.now() < end) {
       await connect(device);
-      if (!client) await new Promise((r) => setTimeout(r, 3000));
+      if (!client) await sleep(3000);
     }
     if (!client) log('ERR', 'watch: could not reconnect within 60 s (amp off or still booting?)');
   } finally {
@@ -557,52 +540,26 @@ function setWatch(on: boolean) {
 }
 
 function onReply(f: Frame) {
-  if (f.opcode === Op.GetSysInfo && f.status === 0) trackOnline(f.payload);
+  if (f.status !== 0) return;
+  const before = ampState;
   try {
-    if (f.opcode === Op.GetTargetInfo && f.status === 0) {
-      const before = ampState.functions;
+    if (f.opcode === Op.GetTargetInfo) {
+      for (const t of scanTlvs(f.payload).tlvs) if (t.type === 2 || t.type === 3) privateTlvs.set(`${t.type}:${toHex(t.data)}`, t);
       ampState = applyTargetInfo(ampState, f.payload);
-      trackFunctions(before, ampState.functions);
-      // every poll repeats the same TLVs: keep each distinct one once
-      const key = (t: IdTlv) => `${t.type}:${toHex(t.data)}`;
-      const seen = new Set(privateTlvs.map(key));
-      for (const t of parseIdTlvs(f.payload).tlvs) {
-        if ((t.type !== 2 && t.type !== 3) || seen.has(key(t))) continue;
-        privateTlvs.push(t);
-        seen.add(key(t));
-      }
+      trackFunctions(before.functions, ampState.functions);
     }
-    if (f.opcode === Op.GetSysInfo && f.status === 0) ampState = applySysInfo(ampState, f.payload);
-  } catch {
-    /* shown in the DEC line */
-  }
-  try {
-    if (f.opcode === Op.GetTargetInfo && f.status === 0) {
-      const t = parseTargetInfo(f.payload);
-      if (t.power) {
-        deviceMaxVolume = t.power.maxVolume;
-        renderCap();
-        renderGain();
-      }
-    }
-    if (f.opcode === Op.GetSysInfo && f.status === 0) {
-      const pub = parseSysInfo(f.payload).pub;
-      if (pub?.volume !== undefined) {
-        lastVolume = pub.volume;
-        $('last-vol').textContent = String(pub.volume);
-        renderGain();
-      }
-      if (pub?.eq) {
-        lastEqGains = pub.eq.gains;
-        lastEqMode = pub.eq.mode;
-        $('last-eq').textContent = `${eqName(pub.eq.mode)}, gains [${pub.eq.gains.join(' ')}]`;
-      }
+    if (f.opcode === Op.GetSysInfo) {
+      trackOnline(f.payload);
+      // A reply about one function (SDK probes) doesn't mean that function is the current source.
+      if (f.payload[0] === FunctionId.Public) ampState = applySysInfo(ampState, f.payload);
     }
   } catch {
     /* parse errors are already shown in the DEC line */
   }
   trackSource();
   renderStatus();
+  // only on a change: the slider must not jump back while it is being dragged
+  if (ampState.volume !== before.volume) renderGain();
 }
 
 /**
@@ -655,7 +612,7 @@ async function writeTest(what: string, opcode: number, payload: Uint8Array) {
   log('NOTE', `write test: ${what}`);
   const ok = opcode === Op.Custom ? await sendWuzhi(payload) : !!(await request(opcode, payload));
   if (!ok) return;
-  await new Promise((r) => setTimeout(r, 500));
+  await sleep(500);
   await request(Op.GetSysInfo, Payload.sysInfoPublicAll());
 }
 
@@ -665,46 +622,50 @@ let gainTarget: number | null = null;
 let gainRunning = false;
 
 function renderGain() {
-  const shown = $<HTMLInputElement>('gain');
-  if (lastVolume !== null && !gainRunning) shown.value = String(lastVolume);
-  $('gain-val').textContent = shown.value;
+  if (gainRunning) return;
+  const slider = $<HTMLInputElement>('gain');
+  if (ampState.volume !== undefined) slider.value = String(ampState.volume);
+  $('gain-val').textContent = ampState.volume === undefined ? '?' : slider.value;
 }
 
 /** Slider released: walk toward the target one step at a time. */
 async function setGain(target: number) {
-  const cap = effectiveCap();
-  if (cap === null) {
+  if (volumeCap === null) {
     log('ERR', 'set a volume cap first');
     return renderGain();
   }
-  if (lastVolume === null) {
+  let current = ampState.volume;
+  if (current === undefined) {
     log('ERR', 'read the volume first (GetSysInfo)');
     return renderGain();
   }
-  if (target > cap) {
-    log('INFO', `gain ${target} is above the cap ${cap}; stopping at ${cap}`);
-    target = cap;
+  if (target > volumeCap) {
+    log('INFO', `gain ${target} is above the cap ${volumeCap}; stopping at ${volumeCap}`);
+    target = volumeCap;
   }
   if (gainRunning) {
     gainTarget = target; // the running loop picks it up
     return;
   }
-  if (target === lastVolume) return renderGain();
+  if (target === current) return renderGain();
   gainTarget = target;
   gainRunning = true;
-  log('NOTE', `gain run ${lastVolume} → ${target}`);
+  log('NOTE', `gain run ${current} → ${target}`);
   try {
-    let current = lastVolume;
     while (gainTarget !== null && current !== gainTarget) {
-      const next = current + Math.sign(gainTarget - current);
+      // From above the cap (gain set elsewhere) straight down to it: the guard blocks every value up there.
+      const next: number = current > volumeCap ? volumeCap : current + Math.sign(gainTarget - current);
       const payload = concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(next)));
-      if (!(await request(Op.SetSysInfo, payload))) break; // blocked, timed out or disconnected: stop
+      if (!(await request(Op.SetSysInfo, payload))) {
+        // blocked, timed out or disconnected: stop. The amp may have taken it, so the gain is unknown until the read below.
+        ampState = { ...ampState, volume: undefined };
+        break;
+      }
       current = next;
-      lastVolume = next;
-      $('gain-val').textContent = String(next);
       ampState = { ...ampState, volume: next };
+      $('gain-val').textContent = String(next);
       renderStatus();
-      await new Promise((r) => setTimeout(r, timing.gainStepMs));
+      await sleep(timing.gainStepMs);
     }
   } finally {
     gainRunning = false;
@@ -715,14 +676,14 @@ async function setGain(target: number) {
 }
 
 async function setEqMode() {
-  if (!lastEqGains) return log('ERR', 'read the EQ first (GetSysInfo)');
+  if (!ampState.eq) return log('ERR', 'read the EQ first (GetSysInfo)');
   const mode = Number($<HTMLSelectElement>('eq-mode').value);
   // Mode plus the gains we last read back, unchanged: only the mode byte differs.
-  const payload = concat(Uint8Array.of(FunctionId.Public), tlv(4, Uint8Array.of(mode, ...lastEqGains)));
+  const payload = concat(Uint8Array.of(FunctionId.Public), tlv(4, Uint8Array.of(mode, ...ampState.eq.gains)));
   await writeTest(`EQ → ${eqName(mode)} (gains kept as last read)`, Op.SetSysInfo, payload);
   // obs (E1): after power-on the amp answers every EQ write with Normal until it has played BT audio once.
-  if (lastEqMode !== null && lastEqMode !== mode) {
-    log('ERR', `amp refused the EQ (answered ${eqName(lastEqMode)}). After power-on, play audio over Bluetooth once; then EQ works on any source.`);
+  if (ampState.eq && ampState.eq.mode !== mode) {
+    log('ERR', `amp refused the EQ (answered ${eqName(ampState.eq.mode)}). After power-on, play audio over Bluetooth once; then EQ works on any source.`);
   }
 }
 
@@ -757,7 +718,7 @@ function updatePreview() {
   try {
     const { bytes } = readForm();
     $('send-preview').textContent = toHex(bytes);
-    const v: Verdict = checkOutgoing(bytes, effectiveCap());
+    const v = checkOutgoing(bytes, volumeCap);
     out.textContent = v.action === 'allow' ? 'allowed (read-only)' : `${v.action}: ${v.reason}`;
     out.className = `verdict-${v.action}`;
   } catch (e) {
@@ -774,7 +735,7 @@ async function sendForm() {
   } catch (e) {
     return log('ERR', errText(e));
   }
-  const v = checkOutgoing(form.bytes, effectiveCap());
+  const v = checkOutgoing(form.bytes, volumeCap);
   if (v.action === 'block') return log('ERR', `blocked: ${v.reason}`);
   if (!client || !transport) return log('ERR', 'not connected');
   if (form.raw) {
@@ -834,11 +795,8 @@ function init() {
   renderTiming();
   renderProbes();
   mountIdentityPanel($('identity'), {
-    request: async (opcode, payload) => (await request(opcode, payload))?.raw ?? null,
-    send: async (opcode, payload) => {
-      if (opcode === Op.Custom) await sendWuzhi(payload);
-      else await client?.send(opcode, payload).catch((e) => log('ERR', errText(e)));
-    },
+    request,
+    sendWuzhi,
     onPush: (cb) => {
       pushListeners.add(cb);
       return () => pushListeners.delete(cb);
@@ -915,7 +873,7 @@ function init() {
   $('btn-disc-classic').addEventListener('click', async () => {
     await writeTest('disconnect classic BT (opcode 06)', Op.DisconnectClassic, new Uint8Array());
     // the phone tile comes from GetTargetInfo; read it again once the link has had time to drop
-    await new Promise((r) => setTimeout(r, timing.dropWaitMs));
+    await sleep(timing.dropWaitMs);
     if (client) await request(Op.GetTargetInfo, Payload.targetInfoAll());
   });
   for (const id of ['send-mode', 'send-op', 'send-hex', 'send-expect']) {
@@ -923,21 +881,11 @@ function init() {
   }
   $('btn-send').addEventListener('click', () => void sendForm());
   $('btn-cap').addEventListener('click', () => {
-    const v = Number($<HTMLInputElement>('cap').value);
+    const v = $<HTMLInputElement>('cap').valueAsNumber; // NaN when empty
     if (!Number.isInteger(v) || v < 0 || v > 255) return log('ERR', 'cap must be an integer 0–255');
-    volumeCap = v;
-    saveCap();
-    log('NOTE', `volume cap set to ${v}`);
-    renderCap();
-    renderGain();
+    setCap(v);
   });
-  $('btn-cap-clear').addEventListener('click', () => {
-    volumeCap = null;
-    saveCap();
-    log('NOTE', 'volume cap cleared (volume writes blocked)');
-    renderCap();
-    renderGain();
-  });
+  $('btn-cap-clear').addEventListener('click', () => setCap(null));
   const addNote = () => {
     const i = $<HTMLInputElement>('note');
     if (i.value.trim()) log('NOTE', i.value.trim());

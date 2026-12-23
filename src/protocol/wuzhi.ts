@@ -1,15 +1,16 @@
 /**
- * Wuzhi device-settings commands (docs/PROTOCOL.md §12.2, all [D] until tested on the amp).
- * They travel inside opcode 0xFF as `AA len cmd data… 55`, the same frame as the DSP
- * commands (§7). Replies come back as pushed 0xFF commands in the same format.
+ * Wuzhi commands (docs/PROTOCOL.md §12.2, §12.4; test results in OPEN_QUESTIONS.md). They travel
+ * inside opcode 0xFF as `AA len cmd data… 55`, the same frame as the DSP commands (§7).
+ * Replies come back as pushed 0xFF commands in the same format.
  */
 import { dspFrame } from './frame';
+import { hexByte, toAscii, toHex } from './hex';
 
 export const WuzhiCmd = {
   ModelQuery: 0x01,
   BeepSet: 0x02,
   PairingSet: 0x03,
-  /** sent by the vendor app when its sleep timer ends; probably power-off/standby [I] */
+  /** standby: no source switching until a power cycle (OPEN_QUESTIONS A5) */
   SleepOrOff: 0x04,
   BtName: 0x05,
   LedSet: 0x0a,
@@ -25,12 +26,12 @@ export const WuzhiCmd = {
   DspReadInfo: 0x1f,
   /** `AA 02 08 n 55`: source select used by the vendor app, n = 1 BT, 2 USB, 3 AUX, 4 sound card [D §12.4] */
   SourceSelect: 0x08,
-  /** amp → host: source changed, data 01 = BT, 03 = AUX [obs] */
+  /** amp → host: source changed, data 01 = BT, 03 = AUX, 05 = idle (no source) [obs] */
   SourcePush: 0x21,
 } as const;
 
 /** Read queries: `AA 01 cmd 55`, no data. */
-export const WUZHI_READS = [
+export const WUZHI_READS: readonly number[] = [
   WuzhiCmd.ModelQuery,
   WuzhiCmd.BeepRead,
   WuzhiCmd.PairingRead,
@@ -38,7 +39,7 @@ export const WUZHI_READS = [
   WuzhiCmd.EqRead,
   WuzhiCmd.VolumeRead,
   WuzhiCmd.DspReadInfo,
-] as const;
+];
 
 export const wuzhiRead = (cmd: number) => dspFrame(cmd);
 
@@ -57,32 +58,29 @@ export function splitWuzhi(p: Uint8Array, strict = true): { cmd: number; data: U
   return { cmd: p[2]!, data: p.subarray(3, p.length - 1) };
 }
 
-/** `AA 06 03 en d1 d2 d3 d4 55`: pairing PIN on/off + 4 ASCII digits [D, §12.2; A2 tested via read]. */
+/** `AA 06 03 en d1 d2 d3 d4 55`: pairing PIN on/off + 4 ASCII digits. The amp restarts after it. */
 export function pairingSet(enabled: boolean, code: string): Uint8Array {
   if (!/^\d{4}$/.test(code)) throw new RangeError('pairing code must be exactly 4 digits');
   return dspFrame(WuzhiCmd.PairingSet, Uint8Array.of(enabled ? 1 : 0, ...Array.from(code, (c) => c.charCodeAt(0))));
 }
 
-/** n: 1 Bluetooth, 2 USB, 3 AUX [D §12.2; USB untested]. */
+/** n: 1 Bluetooth, 2 USB, 3 AUX (§12.4). */
 export const sourceSelect = (n: 1 | 2 | 3) => dspFrame(WuzhiCmd.SourceSelect, Uint8Array.of(n));
 
 const SOURCE_STATE: Record<number, string> = { 1: 'Bluetooth', 3: 'AUX', 5: 'idle (no source)' };
 
-/** `AA (n+1) 05 name 55`, name 1–20 printable ASCII bytes [D, §12.2]. */
+/** `AA (n+1) 05 name 55`, name 1–20 printable ASCII bytes. The amp restarts after it. */
 export function btNameFrame(name: string): Uint8Array {
   if (!/^[ -~]{1,20}$/.test(name)) throw new RangeError('name must be 1–20 plain ASCII characters');
   return dspFrame(WuzhiCmd.BtName, Uint8Array.from(name, (c) => c.charCodeAt(0)));
 }
-
-const ascii = (d: Uint8Array) => String.fromCharCode(...d).replace(/[^\x20-\x7e]/g, '.');
 
 export interface ModelReply {
   /** 3 ASCII digits, e.g. "002" on the ZK-502MT. The vendor app picks its control set from it (§12.4). */
   productCode: string;
   field2: string;
   field3: string;
-  /** the 6 trailing bytes as hex (obs: 01 08 00 04 01 08). The vendor app compares them with
-   * 180418 for one other product only; it doesn't matter for the ZK-502MT [D]. */
+  /** the 6 trailing bytes as hex; the vendor app checks them for one other product only [D] */
   raw6: string;
 }
 
@@ -90,10 +88,10 @@ export interface ModelReply {
 export function parseModelReply(d: Uint8Array): ModelReply | null {
   if (d.length < 16) return null;
   return {
-    productCode: ascii(d.subarray(0, 3)),
-    field2: ascii(d.subarray(3, 6)),
-    field3: ascii(d.subarray(6, 10)),
-    raw6: Array.from(d.subarray(10, 16), (b) => b.toString(16).padStart(2, '0')).join(' '),
+    productCode: toAscii(d.subarray(0, 3)),
+    field2: toAscii(d.subarray(3, 6)),
+    field3: toAscii(d.subarray(6, 10)),
+    raw6: toHex(d.subarray(10, 16)),
   };
 }
 
@@ -102,8 +100,7 @@ export function describeWuzhi(p: Uint8Array): string | null {
   const w = splitWuzhi(p, false);
   if (!w) return null;
   const { cmd, data: d } = w;
-  const hex = Array.from(d, (b) => b.toString(16).padStart(2, '0')).join(' ');
-  if (d.length === 0) return `Wuzhi cmd 0x${cmd.toString(16).padStart(2, '0')} (no data)`;
+  if (d.length === 0) return `Wuzhi cmd 0x${hexByte(cmd)} (no data)`;
   switch (cmd) {
     case WuzhiCmd.BeepRead:
     case WuzhiCmd.BeepSet:
@@ -124,15 +121,13 @@ export function describeWuzhi(p: Uint8Array): string | null {
     case WuzhiCmd.LedSet:
       if (d.length === 1) return `indicator LED level ${d[0]}`;
       break;
-    case WuzhiCmd.ModelQuery:
-      // §12.2: 3 ASCII model code + 3 ASCII + 4 ASCII + 6 bytes
-      if (d.length >= 16) {
-        const m = parseModelReply(d)!;
-        return `product code ${m.productCode}, then "${m.field2}" (firmware revision? [I]), "${m.field3}" (build date? [I]), 6 bytes [${m.raw6}]`;
-      }
-      return `model info "${ascii(d.subarray(0, 3))}" + ${d.length - 3} more bytes`;
+    case WuzhiCmd.ModelQuery: {
+      const m = parseModelReply(d);
+      if (m) return `product code ${m.productCode}, firmware revision "${m.field2}", "${m.field3}" (build date? [I]), 6 bytes [${m.raw6}]`;
+      return `model info "${toAscii(d.subarray(0, 3))}" + ${d.length - 3} more bytes`;
+    }
     case WuzhiCmd.BtName:
-      return `BT name "${ascii(d)}"`;
+      return `BT name "${toAscii(d)}"`;
     case WuzhiCmd.EqRead:
       if (d.length >= 11) return `EQ mode ${d[0]} gains [${Array.from(d.subarray(1, 11), (g) => g - 12).join(' ')}] dB (sent as dB + 12)`;
       break;
@@ -140,5 +135,5 @@ export function describeWuzhi(p: Uint8Array): string | null {
       if (d.length === 1) return `volume ${d[0]}`;
       break;
   }
-  return `Wuzhi cmd 0x${cmd.toString(16).padStart(2, '0')} data [${hex}]`;
+  return `Wuzhi cmd 0x${hexByte(cmd)} data [${toHex(d)}]`;
 }

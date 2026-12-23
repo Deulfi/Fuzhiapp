@@ -141,7 +141,7 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; color: var(--
 section h3 { font-size: 0.9rem; margin: 14px 0 4px; }
 .app-link { font-size: 0.85rem; font-weight: 400; margin-left: 10px; color: var(--accent); }
 .verdict-allow { color: var(--rx); }
-.verdict-confirm { color: var(--note); }
+.verdict-write { color: var(--note); }
 .verdict-block { color: var(--err); }
 #log {
   list-style: none;

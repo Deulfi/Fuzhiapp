@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFrame } from '../src/protocol/codec';
 import { fromHex } from '../src/protocol/hex';
-import { applyPush, applySysInfo, applyTargetInfo, gainSteps, sourceFromPush, wantsAux } from '../src/app/state';
+import { applyPush, applySysInfo, applyTargetInfo, sourceFromPush, wantsAux } from '../src/app/state';
+import { clampTiming, DEFAULT_TIMING } from '../src/app/timing';
 
 const push = (hex: string) => decodeFrame(fromHex(hex))!;
 
@@ -38,14 +39,6 @@ describe('app state from amp frames (captured on the ZK-502MT)', () => {
   });
 });
 
-describe('gainSteps', () => {
-  it('steps by one in either direction', () => {
-    expect(gainSteps(3, 6)).toEqual([4, 5, 6]);
-    expect(gainSteps(6, 3)).toEqual([5, 4, 3]);
-    expect(gainSteps(4, 4)).toEqual([]);
-  });
-});
-
 describe('wantsAux (AUX priority)', () => {
   it('wants AUX when on Bluetooth or idle with a cable in', () => {
     expect(wantsAux({ source: 'bluetooth', auxInserted: true, a2dp: true })).toBe(true);
@@ -58,8 +51,7 @@ describe('wantsAux (AUX priority)', () => {
 });
 
 describe('timing settings', () => {
-  it('clamps values and falls back to defaults', async () => {
-    const { clampTiming, DEFAULT_TIMING } = await import('../src/app/timing');
+  it('clamps values and falls back to defaults', () => {
     expect(clampTiming({})).toEqual(DEFAULT_TIMING);
     const t = clampTiming({ priorityGapMs: 10, gainStepMs: '300', pollMs: 'x', priorityMaxPerMinute: 999 });
     expect(t.priorityGapMs).toBe(500);
