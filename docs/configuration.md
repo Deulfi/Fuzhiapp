@@ -93,7 +93,7 @@ switch:
 ```
 
 - On: gain to 0 in one write (lowering needs no stepping).
-- Off: back to the gain before muting, in steps of 1 without the usual pause (each step waits only for the amp's reply, so 0 to 20 takes well under a second), never above `max_gain`.
+- Off: back to the gain before muting, in steps of 1 without the usual pause (each step waits only for the amp's reply, so 0 to 25 takes about 2 seconds), never above `max_gain`.
 - It's a switch so it can show whether the amp is muted. On a dashboard, a tile card makes it a mute button.
 - Changing the gain ends the mute, and so does a disconnect (the amp then stays at gain 0).
 
