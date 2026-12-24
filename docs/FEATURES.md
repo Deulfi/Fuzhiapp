@@ -20,7 +20,7 @@ Marks:
 | 5-step authentication | yes | yes | Same fixed key on every unit (DEVICE_ID_AND_FIRMWARE.md §6) |
 | Reconnect by itself | yes | yes | PWA: on page load, if the browser allows it (README, Q & A). Bridge: always, with a back-off after a failed auth |
 | Reconnect after a browser restart | yes | n/a | Waits for the amp's advertisement, then retries |
-| Reconnect after a rename restart | yes | n/a | Bridge has no rename |
+| Reconnect after a rename restart | yes | n/a | Also applies the on-connect profile. Bridge has no rename |
 | Disconnect and stay disconnected | built | yes | Frees the single control connection for the other side or the vendor app. PWA: Settings, kept until Connect is pressed. Bridge: Disconnect button (turns Auto-connect off), kept across reboots |
 | Connect on demand / auto-connect setting | yes | yes | Bridge: Connect button and Auto-connect switch; with it off, Connect holds the link until it drops |
 | Show "not connected" instead of stale values | yes | yes | PWA hides the controls. Bridge: numbers and sensors go unknown, Source/EQ show "Not connected", Mute and Beep show off |
@@ -56,7 +56,7 @@ Marks:
 |---|---|---|---|
 | Presets by name | yes | yes | Normal, Rock, Pop, Classical, Jazz, Country, User |
 | User curve, 10 bands, ±12 dB | yes | yes | Up to ±8 dB confirmed by reading it back (OPEN_QUESTIONS S6) |
-| Notice when the amp refuses the EQ, and retry | yes | built | After power-on the amp keeps Normal until Bluetooth audio has played once |
+| Notice when the amp refuses the EQ, and retry | yes | yes | After power-on the amp refuses presets until Bluetooth audio has played once; the User EQ (sliders) works |
 | Skip an EQ that is already set | yes | yes | Bridge: same preset is not sent again |
 
 ## Amp settings

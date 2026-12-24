@@ -30,12 +30,11 @@ Add notes while testing ("turning the knob now", "phone connected"). They make a
 
 **Source and phone.** Switch the source or drop the phone's audio link, which only works while the amp is on Bluetooth.
 
-- *AUX priority*: when the amp moves to Bluetooth (or goes idle) with an AUX cable in, switch back to AUX, like the app does. The "Bluetooth" button triggers it too.
 - *Alternative source commands*: the vendor app's own frames (`AA 02 08 n 55`), and a button for every other source the amp lists.
 
 **USB / Music.** For boards with a USB port added.
 
-**Gain and EQ.** The volume cap is the highest gain or beep volume any command may set. Without a cap, no gain is sent.
+**Gain and EQ.** The volume cap is the highest gain, beep volume or product volume any command may set. Without a cap, no gain is sent.
 
 **Read (no changes).** Device info, settings and the Wuzhi reads. Safe to press at any time.
 
@@ -61,7 +60,7 @@ Add notes while testing ("turning the knob now", "phone connected"). They make a
 
 Every byte goes through a check before it is sent ([src/protocol/safety.ts](../src/protocol/safety.ts)):
 
-- blocked: firmware-update opcodes (`E1`–`E8`, except the plain reboot `E7 00`), gain or beep volume above the cap, malformed frames, raw bytes that aren't complete frames
+- blocked: firmware-update opcodes (`E1`–`E8`, except the plain reboot `E7 00`), gain, beep volume or product volume above the cap, malformed frames, raw bytes that aren't complete frames
 - sent without asking: everything else. The preview shows which settings a frame would change.
 
 ## Sharing a log

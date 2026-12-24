@@ -20,7 +20,7 @@ import {
 import { checkOutgoing } from '../protocol/safety';
 import { mountIdentityPanel } from '../identity/panel';
 import { scrub } from '../identity/identity';
-import { applyPush, applySysInfo, applyTargetInfo, wantsAux, type AmpState } from '../app/state';
+import { applyPush, applySysInfo, applyTargetInfo, type AmpState } from '../app/state';
 import { clampTiming, DEFAULT_TIMING, loadTiming, saveTiming, TIMING_LIMITS, type Timing } from '../app/timing';
 import { errText, loadJson, saveJson, sleep } from '../util';
 
@@ -232,13 +232,10 @@ async function connect(known?: BluetoothDevice) {
             describePayload(f) + (f.expectsResponse ? (client?.autoAck ? '; acking' : '; NOT acked (option off)') : ''),
           );
           for (const l of pushListeners) l(f.opcode, f.payload);
-          const before = ampState;
           ampState = applyPush(ampState, f).state;
-          const cableIn = !before.auxInserted && ampState.auxInserted;
           if (f.opcode === Op.SysInfoPush) trackOnline(f.payload);
           trackSource();
           renderStatus();
-          if (ampState.source !== before.source || cableIn) void loggerPriority();
         },
         onDiscard: (b) => log('INFO', `discarded ${b.length} B outside frames`, toHex(b)),
         onError: (e) => log('ERR', `ack failed: ${errText(e)}`),
@@ -262,19 +259,21 @@ async function connect(known?: BluetoothDevice) {
 }
 
 async function handshake() {
-  if (!transport || !client) return;
-  client.stop(); // raw auth messages must not go through the frame parser
+  const t = transport;
+  const c = client;
+  if (!t || !c) return;
+  c.stop(); // raw auth messages must not go through the frame parser
   setAuth('running');
   const answer = $<HTMLInputElement>('answer-dev').checked;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      await runHandshake(transport, {
+      await runHandshake(t, {
         random16: () => crypto.getRandomValues(new Uint8Array(16)),
         log: (m) => log('INFO', m),
         answerDeviceChallenge: answer,
       });
       setAuth('ok');
-      client.start();
+      c.start();
       if ($<HTMLInputElement>('auto-run').checked) {
         await request(Op.GetTargetInfo, Payload.targetInfoAll());
         await request(Op.GetSysInfo, Payload.sysInfoPublicAll());
@@ -284,10 +283,11 @@ async function handshake() {
       return;
     } catch (e) {
       log('ERR', `handshake attempt ${attempt}/3: ${errText(e)}`);
+      if (client !== c) return; // the link dropped meanwhile; onDisconnect has cleaned up
     }
   }
   setAuth('failed');
-  client.start(); // still parse whatever arrives
+  c.start(); // still parse whatever arrives
 }
 
 // ---------- commands ----------
@@ -381,29 +381,7 @@ function renderProbes() {
 
 const pushListeners = new Set<(opcode: number, payload: Uint8Array) => void>();
 
-// ---------- AUX priority test (same rule as the app: src/app/state.ts wantsAux) ----------
-let priorityLast = 0;
-let priorityRecheck: ReturnType<typeof setTimeout> | undefined;
-
-async function loggerPriority(delayed = false) {
-  if (!$<HTMLInputElement>('prio-aux').checked || !client) return;
-  if (!wantsAux(ampState)) return;
-  clearTimeout(priorityRecheck);
-  if (!delayed && timing.priorityDelayMs > 0) {
-    priorityRecheck = setTimeout(() => void loggerPriority(true), timing.priorityDelayMs);
-    return;
-  }
-  const wait = timing.priorityGapMs - (Date.now() - priorityLast);
-  if (wait > 0) {
-    priorityRecheck = setTimeout(() => void loggerPriority(true), wait);
-    return;
-  }
-  priorityLast = Date.now();
-  log('NOTE', 'AUX priority: switch back to AUX (phone stays connected)');
-  await request(Op.Function, Uint8Array.of(FunctionId.Public, FunctionId.Aux));
-  priorityRecheck = setTimeout(() => void loggerPriority(true), timing.priorityRecheckMs);
-}
-
+// ---------- timing ----------
 const TIMING_LABELS: Record<keyof Timing, string> = {
   priorityDelayMs: 'AUX priority: wait before switching back (ms)',
   priorityGapMs: 'AUX priority: minimum time between switches (ms)',
@@ -815,10 +793,6 @@ function init() {
     saveTiming(timing);
     renderTiming();
     log('NOTE', 'timing reset to defaults');
-  });
-  $('prio-aux').addEventListener('change', () => {
-    log('NOTE', `AUX priority test ${$<HTMLInputElement>('prio-aux').checked ? 'on' : 'off'}`);
-    void loggerPriority();
   });
   $('btn-pin').addEventListener('click', () => {
     try {

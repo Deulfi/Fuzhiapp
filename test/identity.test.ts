@@ -58,10 +58,23 @@ describe('redaction', () => {
     expect(text).toContain('redacted');
   });
   it('hides an ID in a log that was cut in two because the amp sent it in 20-byte pieces', () => {
+    const other = '+    190ms  TX    fe dc ba 00 ff 00 02 00 07 ef   [response, op ff, status 00, sn 07]\n+    191ms  NOTE  no RX yet\n';
+    for (const between of ['', other]) {
+      const log =
+        '+    190ms  RX    2d 01 12 03 01 57 5a 30 30 31 41 41   [20 B (continuation or unframed)]\n' +
+        between +
+        '+    191ms  RX    41 41 41 41 41 41 41 41 41 02 06 00   [10 B (continuation or unframed)]';
+      expect(scrub(log, r.tlvs)).toBe(log.replaceAll('41', 'xx'));
+    }
+  });
+  it('hides the pieces of an address when another message came in between', () => {
     const log =
-      '+    190ms  RX    2d 01 12 03 01 57 5a 30 30 31 41 41 41 41   [20 B (continuation or unframed)]\n' +
-      '+    191ms  RX    41 41 41 41 41 41 41 02 06 00   [10 B (continuation or unframed)]';
-    expect(scrub(log, r.tlvs)).toBe(log.replaceAll('41', 'xx'));
+      '+   1215ms  RX    aa 05 11 22 33   [command, op ff, sn 05, (continues: 17/22 B)]\n' +
+      '+   1247ms  RX    fe dc ba 00 0e 00 02 00 02 ef   [response, op 0e, status 00, sn 02]\n' +
+      '+   1248ms  INFO  discarded 5 B outside frames   [aa 05 11 22 33]\n' +
+      '+   1277ms  RX    44 55 66 55 ef   [5 B (continuation or unframed)]\n' +
+      '+   1278ms  INFO  discarded 5 B outside frames   [44 55 66 55 ef]';
+    expect(scrub(log, r.tlvs)).toBe(log.replaceAll('11 22 33', 'xx xx xx').replaceAll('44 55 66', 'xx xx xx'));
   });
   it('includes them when asked', () => {
     const text = reportText(r, true);

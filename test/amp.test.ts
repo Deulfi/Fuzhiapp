@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Amp } from '../src/app/amp';
+import { Amp, type AmpEvents } from '../src/app/amp';
+import type { RcspClient } from '../src/protocol/client';
 import { concat, Op, tlv } from '../src/protocol/frame';
 import { fromHex, toHex } from '../src/protocol/hex';
 import { FunctionId } from '../src/protocol/info';
+import { fakeAmp } from './fake-amp';
 
 /** The private parts of Amp these tests reach into. */
 interface Internals {
@@ -15,7 +17,7 @@ interface Internals {
 }
 const internals = (a: Amp) => a as unknown as Internals;
 
-const newAmp = () => new Amp({ onChange: () => {}, onMessage: () => {} });
+const newAmp = (ev: Partial<AmpEvents> = {}) => new Amp({ onChange: () => {}, onMessage: () => {}, onConnected: async () => {}, ...ev });
 
 /** Connected but without a link: any command that would be sent throws "Not connected", so resolving proves nothing was sent. */
 const idleAmp = () => {
@@ -98,6 +100,86 @@ describe('connecting', () => {
     expect(tries).toBe(1);
     expect(a.activity.some((x) => x.kind === 'error')).toBe(false);
   });
+  it('refuses a device picked while it already connects to another, and stays with that one', async () => {
+    const [first, picked] = [fakeAmp({ name: 'First' }), fakeAmp({ name: 'Picked' })];
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => picked.device } });
+    const a = newAmp();
+    internals(a).device = first.device;
+    const connecting = a.connect();
+    await expect(a.choose(true)).rejects.toThrow('Already connecting to First');
+    await connecting;
+    expect(a.status).toBe('connected');
+    expect(internals(a).device).toBe(first.device);
+    first.drop(); // stops the poll timer
+  });
+  it('keeps showing "connecting" after a drop until that attempt has given up, so no second one can start and be cut off by it', async () => {
+    vi.useFakeTimers();
+    const amp = fakeAmp({ silent: true });
+    const a = newAmp();
+    internals(a).device = amp.device;
+    const failed = expect(a.connect()).rejects.toThrow('authentication failed');
+    await vi.advanceTimersByTimeAsync(100); // the login waits for an answer
+    amp.drop();
+    expect(a.status).toBe('connecting');
+    await vi.advanceTimersByTimeAsync(2000);
+    await failed;
+    expect(a.status).toBe('disconnected');
+  });
+  it('reports every connect, also after a rename, and reminds the user to pair again once the link holds', async () => {
+    vi.useFakeTimers();
+    const seen: string[] = [];
+    const amp = fakeAmp();
+    const onConnected = async () => {
+      seen.push('connected');
+      if (seen.length === 2) amp.drop(); // once more, right after the restart
+    };
+    const a = newAmp({ onConnected, onMessage: (text) => void seen.push(text) });
+    internals(a).device = amp.device;
+    const connecting = a.connect();
+    await vi.advanceTimersByTimeAsync(100);
+    await connecting;
+    await a.rename('MyAmp');
+    amp.drop(); // the amp restarts
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(seen).toEqual(['connected', 'connected', 'connected', expect.stringContaining('pair it again')]);
+  });
+  it('shows the pairing reminder after a refused EQ, and reconnects again when renamed meanwhile', async () => {
+    vi.useFakeTimers();
+    const seen: string[] = [];
+    // Stays on EQ Normal and says so only when asked, 3 s after the write.
+    const answer = (op: number) => (op === Op.GetSysInfo ? concat(Uint8Array.of(FunctionId.Public), tlv(4, new Uint8Array(11))) : new Uint8Array());
+    const amp = fakeAmp({ answer });
+    const a: Amp = newAmp({ onConnected: () => a.setEq(1), onMessage: (text) => void seen.push(text) });
+    internals(a).device = amp.device;
+    const connecting = a.connect();
+    await vi.advanceTimersByTimeAsync(4000);
+    await connecting;
+    await a.rename('MyAmp');
+    amp.drop(); // the amp restarts
+    await vi.advanceTimersByTimeAsync(5000);
+    await a.rename('My amp'); // connected again, the EQ is not answered yet
+    await vi.advanceTimersByTimeAsync(3000);
+    const refused = expect.stringContaining('ignored the EQ');
+    expect(seen).toEqual([refused, refused, expect.stringContaining('pair it again')]);
+    amp.drop(); // the second restart
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(a.status).toBe('connected');
+  });
+  it('lets no gain above the limit reach the amp', async () => {
+    const amp = fakeAmp();
+    const a = newAmp();
+    a.gainLimit = 10;
+    internals(a).device = amp.device;
+    await a.connect();
+    const { client } = internals(a) as { client: RcspClient };
+    const setGain = (v: number) => client.request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(1, Uint8Array.of(v))));
+    const before = amp.writes.length;
+    await expect(setGain(11)).rejects.toThrow('above the cap 10');
+    expect(amp.writes).toHaveLength(before);
+    await setGain(10);
+    expect(amp.writes).toHaveLength(before + 1);
+    amp.drop(); // stops the poll timer
+  });
 });
 
 describe('changes that would do nothing are not sent', () => {
@@ -121,6 +203,7 @@ describe('changes that would do nothing are not sent', () => {
 });
 
 describe('AUX priority', () => {
+  afterEach(() => vi.useRealTimers());
   const switches = (a: Amp) => a.activity.filter((x) => x.text.startsWith('AUX priority: back to AUX')).length;
   it('switches back to AUX when Bluetooth takes over and a cable is in', async () => {
     const a = idleAmp();
@@ -149,6 +232,30 @@ describe('AUX priority', () => {
     await a.enforcePriority('1');
     await a.enforcePriority('2');
     expect(switches(a)).toBe(1);
+  });
+  it('gives up after 6 switches in a minute, then tries again when the minute is over', async () => {
+    vi.useFakeTimers();
+    const { a } = linkedAmp(undefined, () => targetInfo(5, true, FunctionId.Bluetooth)); // never leaves Bluetooth
+    a.auxPriority = true;
+    a.state = { source: 'bluetooth', auxInserted: true };
+    await a.enforcePriority('test');
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(switches(a)).toBe(6);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(switches(a)).toBeGreaterThan(6);
+  });
+  it('checks again when the amp does not answer the check after a switch', async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const { a } = linkedAmp(undefined, (op) => {
+      if (op === Op.GetTargetInfo && ++reads === 1) throw new Error('no reply');
+      return targetInfo(5, true, FunctionId.Bluetooth);
+    });
+    a.auxPriority = true;
+    a.state = { source: 'bluetooth', auxInserted: true };
+    await a.enforcePriority('test');
+    await vi.advanceTimersByTimeAsync(5500); // no answer after 2.5 s, still on Bluetooth after 5 s
+    expect(switches(a)).toBe(2);
   });
   it('leaves the phone connected, even with "disconnect the phone" on', async () => {
     const a = idleAmp();
@@ -314,6 +421,51 @@ describe('mute', () => {
   });
 });
 
+describe('EQ', () => {
+  afterEach(() => vi.useRealTimers());
+  const flat = Array<number>(10).fill(0);
+  /** On Normal with no phone connected; the next poll finds one. `modes` are the EQ modes written so far. */
+  const onNormal = () => {
+    vi.useFakeTimers(); // every EQ write starts a 3 s check
+    const { a, requests } = linkedAmp(undefined, () => targetInfo(5, true, FunctionId.Aux));
+    a.state = { source: 'aux', a2dp: false, eq: { mode: 0, gains: flat } };
+    return { a, modes: () => requests.filter((r) => r.op === Op.SetSysInfo).map((r) => r.p[3]), phoneConnects: () => internals(a).poll() };
+  };
+  /** The amp answers an EQ write by pushing the EQ it uses from then on. */
+  const pushEq = (a: Amp, mode: number) =>
+    internals(a).handlePush({ opcode: Op.SysInfoPush, isCommand: true, sn: 0, payload: concat(Uint8Array.of(FunctionId.Public), tlv(4, Uint8Array.of(mode, ...flat))) });
+
+  it('sends a refused EQ again when a phone connects', async () => {
+    const { a, modes, phoneConnects } = onNormal();
+    await a.setEq(1);
+    pushEq(a, 0); // refused: it stays on Normal
+    expect(a.pendingEq?.mode).toBe(1);
+    await phoneConnects();
+    expect(modes()).toEqual([1, 1]);
+    pushEq(a, 1);
+    expect(a.pendingEq).toBeNull();
+  });
+  it('forgets a refused EQ when another one is picked, even the one the amp already uses', async () => {
+    const { a, modes, phoneConnects } = onNormal();
+    await a.setEq(1);
+    pushEq(a, 0);
+    await a.setEq(0);
+    expect(a.pendingEq).toBeNull();
+    await phoneConnects();
+    expect(modes()).toEqual([1]);
+  });
+  it('ends on the last of two quick picks and does not call the first answer a refusal', async () => {
+    const { a, modes } = onNormal();
+    await a.setEq(1);
+    await a.setEq(0); // the amp has not answered the first one yet
+    pushEq(a, 1);
+    pushEq(a, 0);
+    expect(modes()).toEqual([1, 0]);
+    expect(a.pendingEq).toBeNull();
+    expect(a.activity.some((x) => x.kind === 'error')).toBe(false);
+  });
+});
+
 describe('beep and rename', () => {
   it('reads the beep setting with a plain send and takes the value from the push', async () => {
     const { a, sends, requests } = linkedAmp((amp) => pushWuzhi(amp, 'aa 03 12 01 03 55'));
@@ -330,6 +482,13 @@ describe('beep and rename', () => {
     expect(sends).toEqual(['aa 03 02 01 05 55']);
     expect(a.state.beep).toEqual({ on: true, volume: 5 });
     expect(a.activity.some((x) => x.kind === 'error')).toBe(false);
+  });
+  it('turns the beep off even if its volume is above the gain limit', async () => {
+    const { a, sends } = linkedAmp((amp) => pushWuzhi(amp, 'aa 02 02 80 55'));
+    a.gainLimit = 10;
+    await expect(a.setBeep(true, 15)).rejects.toThrow('above your gain limit');
+    await a.setBeep(false, 15);
+    expect(sends).toEqual(['aa 03 02 00 0a 55']); // at the limit: the guard lets nothing higher through
   });
   it('rename does not wait for a reply and is already marked restarting when the link drops', async () => {
     let restartingAtSend: boolean | undefined;

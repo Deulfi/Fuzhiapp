@@ -1,7 +1,7 @@
 /**
  * Outgoing-bytes guard. Every byte sent to the amp goes through `checkOutgoing`.
  *
- * - block: gain or beep volume above the cap (or with no cap set), OTA opcodes (risk of bricking),
+ * - block: gain, product volume or beep volume above the cap (or with no cap set), OTA opcodes (risk of bricking),
  *   and anything that isn't an auth message or complete, well-formed frames, so a frame can't be
  *   smuggled past the guard in pieces.
  * - allow: auth messages, bare acks and the known read-only commands.
@@ -63,7 +63,7 @@ function checkFrame(f: RawFrame, cap: number | null): Verdict {
   return { action: 'write', reason: `opcode 0x${hexByte(op)} may change device state` };
 }
 
-/** Why a gain or beep volume must not be sent, or null if it is within the cap. */
+/** Why a gain or volume must not be sent, or null if it is within the cap. */
 function capProblem(what: string, vol: number, cap: number | null): string | null {
   if (cap === null) return `${what} ${vol}: no volume cap set`;
   return vol > cap ? `${what} ${vol} is above the cap ${cap}` : null;
@@ -84,6 +84,13 @@ function checkCustom(payload: Uint8Array, cap: number | null): Verdict {
       const problem = capProblem('beep volume', vol, cap);
       if (problem) return { action: 'block', reason: problem };
       return { action: 'write', reason: `set beep ${w.data[0] ? 'on' : 'off'}, volume ${vol} (cap ${cap})` };
+    }
+    case WuzhiCmd.VolumeSet: {
+      if (w.data.length !== 1) return { action: 'block', reason: 'product volume with unexpected length' };
+      const vol = w.data[0]!;
+      const problem = capProblem('product volume', vol, cap);
+      if (problem) return { action: 'block', reason: problem };
+      return { action: 'write', reason: `set product volume to ${vol} (cap ${cap})` };
     }
     case WuzhiCmd.SleepOrOff:
       return { action: 'write', reason: 'standby: the amp stops switching sources until it is power-cycled' };

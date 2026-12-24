@@ -100,8 +100,14 @@ export function rows(tlvs: Tlv[]): Row[] {
   return out.sort((a, b) => a.type - b.type);
 }
 
-/** What can stand between two bytes: a space or, if the amp split a message, the break between two RX lines of a log. */
-const BYTE_GAP = '( |(?: {3}\\[.*)?\\n.* RX +)';
+/** Start of a line with received bytes in the logger's log. */
+const RX_LINE = '\\+ *\\d+ms +RX +';
+/**
+ * What can stand between two bytes: a space or, if the amp split a message, the break between one RX line
+ * of a log and the next one. Other lines (a sent frame, a note) may stand between those two; 50 is plenty,
+ * and without a limit a long log can take seconds.
+ */
+const BYTE_GAP = `( |(?: {3}\\[.*)?\\n(?:(?!${RX_LINE}).*\\n){0,50}${RX_LINE})`;
 
 /**
  * Replace what identifies one physical amp in `text`, as hex and as ASCII: the Bluetooth address
@@ -112,8 +118,13 @@ export function scrub(text: string, tlvs: Tlv[]): string {
   for (const t of tlvs) {
     const secret = t.type === 2 && t.data.length >= 6 ? t.data.subarray(0, 6) : t.type === 3 ? t.data.subarray(6) : null;
     if (!secret?.length) continue;
-    const hex = new RegExp(Array.from(secret, hexByte).join(BYTE_GAP), 'g');
+    const bytes = Array.from(secret, hexByte);
+    const hex = new RegExp(bytes.join(BYTE_GAP), 'g');
     s = s.replace(hex, (_, ...gaps: string[]) => 'xx' + gaps.slice(0, secret.length - 1).map((g) => `${g}xx`).join(''));
+    // If the rest got lost, or another message came in between, a piece is left on its own. One or two bytes tell nothing.
+    for (let n = bytes.length - 1; n >= 3; n--) {
+      for (let i = 0; i + n <= bytes.length; i++) s = s.replaceAll(bytes.slice(i, i + n).join(' '), Array(n).fill('xx').join(' '));
+    }
     const a = ascii(secret);
     if (a.length >= 4) s = s.split(a).join('x'.repeat(a.length));
   }

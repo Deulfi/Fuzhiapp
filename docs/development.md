@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Node.js 20 or newer. A browser with Web Bluetooth (Chrome or Edge) and an amp for anything beyond the unit tests.
+Node.js 22 (from 22.12), 24 or 26+. A browser with Web Bluetooth (Chrome or Edge) and an amp for anything beyond the unit tests.
 
 ```
 npm install
@@ -48,7 +48,7 @@ The layers only depend downwards: `app` → `protocol` and `ble`; `protocol` has
 
 **Verify before relying.** A claim tagged [D] or [I] in PROTOCOL.md is a hypothesis until it has been tested on hardware. Test it with the logger, record the result in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md), and only then let the app depend on it.
 
-**Volume safety.** Every write goes through `checkOutgoing` in `safety.ts`. Gain and beep volume above the user's limit are blocked there, not only in the UI. Gain changes are stepped one unit at a time. Firmware-update opcodes are blocked.
+**Volume safety.** Every write goes through `checkOutgoing` in `safety.ts`. Gain, beep volume and product volume (`AA 02 09`) above the user's limit are blocked there, not only in the UI. Gain changes are stepped one unit at a time. Firmware-update opcodes are blocked.
 
 **State comes from the amp.** The app shows what the amp reports (replies and pushes), not what it last sent. When adding a feature, add the parser to `state.ts` with a test built from a captured frame.
 

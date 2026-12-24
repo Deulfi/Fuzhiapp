@@ -80,6 +80,12 @@ describe('Wuzhi settings commands (§12.2)', () => {
     expect(checkOutgoing(custom('aa 03 02 01 0a 55'), 10).action).toBe('write');
     expect(checkOutgoing(custom('aa 04 02 01 0a 00 55'), 30).action).toBe('block');
   });
+  it('caps the product volume like the main volume', () => {
+    expect(checkOutgoing(custom('aa 02 09 05 55'), null).action).toBe('block');
+    expect(checkOutgoing(custom('aa 02 09 0b 55'), 10).action).toBe('block');
+    expect(checkOutgoing(custom('aa 02 09 0a 55'), 10).action).toBe('write');
+    expect(checkOutgoing(custom('aa 03 09 0a 00 55'), 30).action).toBe('block');
+  });
   it('marks power-off, pairing, rename, TWS and disconnect as writes', () => {
     for (const q of ['aa 01 04 55', 'aa 06 03 01 31 31 31 31 55', 'aa 03 05 41 42 55', 'aa 01 0b 55']) {
       expect(checkOutgoing(custom(q), null).action).toBe('write');

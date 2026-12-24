@@ -279,7 +279,7 @@ Found in `MultimediaFragment`. Same `AA len cmd data 55` frame inside opcode `0x
 | cmd | Write | Read → reply |
 |---|---|---|
 | `0x08` | **Source select**: `AA 02 08 n 55`, n = 1 Bluetooth, 2 USB, 3 AUX, 4 sound card. The app sends it instead of the standard Function command. AUX/USB tiles are only enabled while the device reports that source online (target: online-device bit, type 4 = line-in) | none |
-| `0x09` | **Product volume**: `AA 02 09 v 55` | `AA 01 19 55` → `AA 02 19 v 55` |
+| `0x09` | **Product volume**: `AA 02 09 v 55`. Tested on the ZK-502MT: it is the gain (attr 1), set in one step. Acknowledged with `AA 02 09 80 55`, then pushed as `AA 02 19 v 55` | `AA 01 19 55` → `AA 02 19 v 55` (tested) |
 | `0x0F` | `AA 02 0F n 55`, appears to be the DSP control mode (0/1/2) [I]; the reply for 0x0F uses `[3]=8` | – |
 | `0x1B` | – | **EQ readback**: `AA 01 1B 55` → `AA len 1B mode g0..g9 55` (≥15 bytes, gains are dB + 12) |
 | `0x1F` | – | **DSP state**: `AA 01 1F 55` → `AA len 1F mode L R stGain subGain stLo stHi subLo subHi … 55` (≥12 bytes). The DSP screen ignores it, the main screen parses it; products without DSP return an empty reply |

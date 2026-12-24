@@ -21,7 +21,9 @@ export const WuzhiCmd = {
   LedRead: 0x1a,
   /** `AA 01 1B 55` → `AA len 1B mode g0..g9 55`, gains are dB + 12 [D §12.4] */
   EqRead: 0x1b,
-  /** `AA 01 19 55` → `AA 02 19 v 55` product volume [D §12.4] */
+  /** `AA 02 09 v 55` product volume: sets the gain in one step (tested, §12.4) */
+  VolumeSet: 0x09,
+  /** `AA 01 19 55` → `AA 02 19 v 55` product volume, the same value as the gain (tested, §12.4) */
   VolumeRead: 0x19,
   DspReadInfo: 0x1f,
   /** `AA 02 08 n 55`: source select used by the vendor app, n = 1 BT, 2 USB, 3 AUX, 4 sound card [D §12.4] */

@@ -47,8 +47,9 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     (async () => {
+      // Only this app's old caches: every page on the same origin (user.github.io) shares this list.
       const ks = await caches.keys();
-      await Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      await Promise.all(ks.filter((k) => k.startsWith('amp-control-') && k !== CACHE).map((k) => caches.delete(k)));
       await pruneAssets();
     })(),
   );

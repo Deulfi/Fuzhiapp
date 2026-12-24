@@ -1,7 +1,7 @@
 import { BLUETOOTH_OFF, bluetoothAvailable } from '../ble/transport';
 import { EQ_NAMES } from '../protocol/info';
 import { errText } from '../util';
-import { Amp, EQ_GAIN_LIMIT } from './amp';
+import { Amp, EQ_GAIN_LIMIT, type ActivityEntry } from './amp';
 import { loadProfiles, loadSettings, newId, saveProfiles, saveSettings, type Profile } from './profiles';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -14,7 +14,7 @@ let draggingGain = false;
 let draggingBand = false;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-const amp = new Amp({ onChange: render, onMessage: toast });
+const amp = new Amp({ onChange: render, onMessage: toast, onConnected: () => act(autoApply) });
 amp.gainLimit = settings.gainLimit;
 amp.dropPhoneOnAux = settings.dropPhoneOnAux;
 amp.auxPriority = settings.auxPriority;
@@ -52,7 +52,8 @@ function render() {
   $('status').textContent = amp.restarting && amp.status !== 'connected' ? 'Amp restarting…' : { disconnected: 'Not connected', connecting: 'Connecting…', connected: 'Connected' }[amp.status];
   $('status').dataset.state = amp.status;
   $('dev-name').textContent = connected ? amp.deviceName : '';
-  $<HTMLButtonElement>('btn-connect').disabled = amp.status === 'connecting';
+  const noConnect = amp.status === 'connecting' || !bluetoothAvailable();
+  for (const id of ['btn-connect', 'btn-connect-all']) $<HTMLButtonElement>(id).disabled = noConnect;
   $('btn-connect').textContent = amp.hasDevice && amp.status === 'disconnected' ? 'Reconnect' : amp.status === 'connecting' ? 'Connecting…' : 'Connect';
   if (!connected) return;
 
@@ -109,10 +110,11 @@ function render() {
   }
 }
 
-let shownActivity = 0;
+/** Newest entry shown. The number of entries stops growing at the list's cap, so it can't tell what is new. */
+let shownActivity: ActivityEntry | undefined;
 function renderActivity() {
-  if (amp.activity.length === shownActivity && $('activity').childElementCount) return;
-  shownActivity = amp.activity.length;
+  if (amp.activity[0] === shownActivity && $('activity').childElementCount) return;
+  shownActivity = amp.activity[0];
   const ol = $('activity');
   ol.replaceChildren();
   if (!amp.activity.length) {
@@ -242,18 +244,13 @@ async function autoApply() {
 
 // ---------- connect ----------
 async function connect(all = false) {
-  await act(async () => {
-    if (all || !amp.hasDevice) await amp.choose(all);
-    else await amp.connect();
-    await autoApply();
-  });
+  await act(() => (all || !amp.hasDevice ? amp.choose(all) : amp.connect()));
 }
 
 // ---------- wire up ----------
 function init() {
   if (!bluetoothAvailable()) {
     $('no-bt').hidden = false;
-    $<HTMLButtonElement>('btn-connect').disabled = true;
     $<HTMLButtonElement>('btn-connect-all').hidden = true;
   }
   buildEq();
@@ -351,9 +348,7 @@ function init() {
 
   render();
   // Coming back from the logger (or a reload): reconnect without the chooser if the browser allows it.
-  void amp.autoConnect().then(async (ok) => {
-    if (ok) await act(autoApply);
-  });
+  void amp.autoConnect();
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     void navigator.serviceWorker.register('./sw.js').catch(() => {});
   }

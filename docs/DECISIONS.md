@@ -20,7 +20,7 @@ Accepted limits: no MTU request (writes chunked to 20 B), reconnect may need a c
 
 ## 2026-11-19 — Outgoing guard (src/protocol/safety.ts)
 Every write passes `checkOutgoing`. It blocks:
-- gain and beep volume above the cap, or with no cap set
+- gain, beep volume and product volume (`AA 02 09 v 55`) above the cap, or with no cap set
 - the OTA opcodes 0xE1–0xE8, except the plain reboot `0xE7 00`
 - raw bytes that aren't complete frames or an auth message, so a frame can't be split past the guard
 
@@ -60,15 +60,15 @@ Everything else is sent without asking. The logger's preview says what a frame w
 - No "Multimedia" screen: local-file playback is just the phone's own BT audio, which any music player does better; white noise and USB drive are out of scope.
 
 ## 2026-11-19 — Spec §12 (device settings)
-- Beep volume gets the same cap as the gain (it uses the same 0–30 scale).
+- Beep volume gets the same cap as the gain (it uses the same 0–30 scale). Turning the beep off always works: a stored volume above the cap is lowered to the cap.
 - The logger never prints the pairing code in decoded lines.
 - Pairing code (A2), standby (A5) and reboot (A8) are only in the logger. Standby leaves the amp half-asleep and reboot does nothing on the ZK-502MT.
 
 ## 2026-11-19 — EQ lock after power-on (E1)
-The app treats an EQ write answered with a different mode as refused and tells the user to play something over Bluetooth once. A refused write is not stored on the amp, so the app sends it again when a phone connects, when the source changes, or on "Try again". It does not retry in a loop.
+The app treats an EQ write answered with a different mode as refused and tells the user to play something over Bluetooth once. A refused write is not stored on the amp, so the app sends it again when a phone connects, when the source changes, or on "Try again". Picking another EQ replaces the refused one. It does not retry in a loop.
 
 ## 2026-11-19 — Rename
-A rename restarts the amp. The app shows "Amp restarting…", reconnects by itself for up to 45 s, then reminds the user to pair again under the new name.
+A rename restarts the amp. The app shows "Amp restarting…", reconnects by itself for up to 45 s and applies the on-connect profile, then reminds the user to pair again under the new name.
 
 ## 2026-11-20 — First app version (index.html, src/app/)
 - State comes only from what the amp reports (src/app/state.ts, tested with captured frames).
@@ -85,7 +85,7 @@ A rename restarts the amp. The app shows "Amp restarting…", reconnects by itse
 ## 2026-11-20 — AUX priority
 - Off by default. While the app is connected, it switches back to AUX (`0E FF 03`) when the amp moves to Bluetooth or idle, or when a cable is plugged in. Only with a cable in.
 - It only switches the source; the phone stays connected. "Disconnect the phone when switching to AUX" applies only to the user's own switch.
-- A connecting phone pulls the amp back a moment later, so every switch is followed by a re-check after 2.5 s. At most one switch per 2 s and 6 per minute.
+- A connecting phone pulls the amp back a moment later, so every switch is followed by a re-check after 2.5 s. At most one switch per 2 s and 6 per minute; after the 6th it goes on once the first is a minute old.
 - Picking Bluetooth in the app pauses it until AUX is picked again.
 
 ## 2026-11-21 — Device identity and privacy

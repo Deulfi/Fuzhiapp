@@ -28,6 +28,8 @@ export interface ActivityEntry {
 export interface AmpEvents {
   onChange(): void;
   onMessage(text: string, kind?: 'info' | 'error'): void;
+  /** Runs on every successful connect, also the one after a rename; connect() waits for it. */
+  onConnected(): Promise<void>;
 }
 
 /** How long the amp has to push the EQ it uses after an EQ write, before the app reads it back. */
@@ -106,22 +108,20 @@ export class Amp {
   /** Show the browser's device chooser, then connect. `all` lists every device (when a rename broke the name filter). */
   async choose(all = false): Promise<void> {
     if ((await bluetoothState()) === 'off') throw new Error(BLUETOOTH_OFF);
-    this.device = await pickDevice(all ? 'all' : 'name', NAME_PREFIXES);
+    const device = await pickDevice(all ? 'all' : 'name', NAME_PREFIXES);
+    // The app may have started connecting by itself while the chooser was open (page load, after a rename).
+    if (this.status !== 'disconnected') throw new Error(`Already ${this.status} to ${this.device?.name ?? 'the amp'}.`);
+    this.device = device;
     await this.connect();
   }
 
   /** Reconnect without the chooser to the amp used last, if the browser still allows it. */
-  async autoConnect(): Promise<boolean> {
-    if (stayDisconnected()) return false; // the user disconnected on purpose
+  async autoConnect(): Promise<void> {
+    if (stayDisconnected()) return; // the user disconnected on purpose
     const d = await knownDevice();
-    if (!d) return false;
+    if (!d) return;
     this.device = d;
-    try {
-      await this.connect();
-      return true;
-    } catch {
-      return false; // out of range or switched off: the user can press Connect
-    }
+    await this.connect().catch(() => {}); // out of range or switched off: the user can press Connect
   }
 
   /** Connect to the last chosen device again (no chooser). */
@@ -147,7 +147,11 @@ export class Amp {
       onRx: () => {},
       onTx: () => {},
       onInfo: () => {},
-      onDisconnect: () => this.handleDisconnect(),
+      // A drop while still connecting is left to the catch below. Showing "disconnected" before this attempt
+      // has given up would let a second one start, and this one's cleanup would then close the new link.
+      onDisconnect: () => {
+        if (this.status === 'connected') this.handleDisconnect();
+      },
     });
     t.guard = (bytes) => {
       const v = checkOutgoing(bytes, this.maxGain);
@@ -172,6 +176,8 @@ export class Amp {
       this.handleDisconnect();
       throw e;
     }
+    this.restarting = false; // before onConnected, which takes a while: another rename meanwhile sets it again
+    await this.ev.onConnected();
   }
 
   /**
@@ -358,7 +364,7 @@ export class Amp {
     if (this.priorityTries.length >= this.timing.priorityMaxPerMinute) {
       if (!this.priorityGaveUp) this.log('AUX priority: giving up for a minute (the amp keeps going back to Bluetooth)', 'error');
       this.priorityGaveUp = true;
-      return;
+      return this.scheduleRecheck(60_000 - (now - this.priorityTries[0]!)); // when the oldest try stops counting
     }
     const wait = this.timing.priorityGapMs - (now - (this.priorityTries.at(-1) ?? 0));
     if (wait > 0) return this.scheduleRecheck(wait);
@@ -384,6 +390,8 @@ export class Amp {
       try {
         await this.readTargetInfo();
       } catch {
+        // No answer: look again later, or the amp stays on Bluetooth. After a drop there is nothing to check.
+        if (this.status === 'connected') this.scheduleRecheck(this.timing.priorityRecheckMs);
         return;
       }
       void this.enforcePriority('still not on AUX', true);
@@ -473,7 +481,11 @@ export class Amp {
       Math.max(-EQ_GAIN_LIMIT, Math.min(EQ_GAIN_LIMIT, Math.round(v))),
     );
     const eq: Eq = { mode, gains: g };
-    if (!force && sameEq(this.state.eq, eq)) return;
+    if (!force) {
+      this.pendingEq = null; // a new choice replaces the one the amp refused
+      // While a write is unanswered, state.eq is not what the amp ends up with: send this one too.
+      if (!this.eqSent && sameEq(this.state.eq, eq)) return this.changed();
+    }
     this.eqSent = eq;
     this.eqSentAt = Date.now();
     await this.need().request(Op.SetSysInfo, concat(Uint8Array.of(FunctionId.Public), tlv(4, Uint8Array.of(mode, ...g))));
@@ -514,6 +526,7 @@ export class Amp {
 
   /** The amp acknowledges a beep write with a pushed `AA 02 02 80 55` (A1), not a response frame. */
   async setBeep(on: boolean, volume: number): Promise<void> {
+    if (!on) volume = Math.min(volume, this.maxGain); // turning it off must work whatever volume the amp has stored
     if (volume > this.gainLimit) throw new Error(`Beep volume is above your gain limit (${this.gainLimit}).`);
     const ack = await this.wuzhiSend(beepSet(on, volume), WuzhiCmd.BeepSet);
     this.state = { ...this.state, beep: { on, volume } };
@@ -581,13 +594,15 @@ export class Amp {
   private checkEq(eq: Eq, readBack = false): void {
     const sent = this.eqSent;
     if (!sent || (!readBack && Date.now() - this.eqSentAt > EQ_CONFIRM_MS)) return;
+    // A change to yet another EQ answers an earlier, quickly replaced choice; the answer to this one follows.
+    if (!readBack && eq.mode !== sent.mode && eq.mode !== this.state.eq?.mode) return;
     this.eqSent = null;
     if (this.eqCheckTimer) clearTimeout(this.eqCheckTimer);
     this.eqCheckTimer = null;
     if (eq.mode !== sent.mode) {
       this.pendingEq = sent;
       this.log(`The amp refused EQ ${EQ_NAMES[sent.mode]} (it stays on ${EQ_NAMES[eq.mode]})`, 'error');
-      this.ev.onMessage('The amp ignored the EQ change. After switching on, it only accepts EQ once it has played Bluetooth audio. Play something over Bluetooth, then try again.', 'error');
+      this.ev.onMessage('The amp ignored the EQ change. After switching on, it only accepts EQ presets once it has played Bluetooth audio. Play something over Bluetooth, then try again.', 'error');
     } else {
       this.pendingEq = null;
       this.log(`EQ set to ${EQ_NAMES[eq.mode]}`);
@@ -612,7 +627,9 @@ export class Amp {
       while (Date.now() < end && this.status === 'disconnected' && !stayDisconnected()) {
         try {
           await this.connect();
-          this.restarting = false;
+          // An EQ sent by onConnected may be refused, which shows a message of its own. Wait for that: the reminder below matters more.
+          for (let i = 0; i < 40 && this.eqSent; i++) await sleep(100);
+          if (!this.transport) continue; // the link dropped again meanwhile
           this.log('Reconnected after the restart');
           this.ev.onMessage(
             'Reconnected. If your phone or computer no longer plays to the amp, remove it from its Bluetooth list and pair it again under the new name.',
@@ -635,6 +652,7 @@ export class Amp {
     this.recheckTimer = null;
     if (this.eqCheckTimer) clearTimeout(this.eqCheckTimer);
     this.eqCheckTimer = null;
+    this.eqSent = null; // its answer is not coming any more
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = null;
     this.client?.stop();
