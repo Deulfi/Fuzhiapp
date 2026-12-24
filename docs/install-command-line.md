@@ -40,6 +40,8 @@ Check it:
 esphome version
 ```
 
+It has to be 2026.9 or newer.
+
 Activate the venv again in every new terminal before using `esphome`.
 
 On Linux, flashing over USB needs access to the serial port. If the upload fails with "permission denied", add yourself to the `dialout` group (`sudo usermod -aG dialout $USER`) and log in again.
@@ -80,9 +82,11 @@ openssl rand -base64 32
 
 `secrets.yaml` is git-ignored. Don't share it.
 
-## 4. Adjust the config (optional)
+## 4. Adjust the config
 
-[`wuzhi-amp.yaml`](../wuzhi-amp.yaml) uses the component from this folder (`type: local`), so local changes to the component are built in. It contains every entity; remove what you don't want. See [configuration.md](configuration.md).
+If your board doesn't have an ESP32-C3, set `chip` at the top of [`wuzhi-amp.yaml`](../wuzhi-amp.yaml) to its chip. [Other ESP32 boards](configuration.md#other-esp32-boards) lists what works.
+
+The rest is optional. The file contains every entity; remove what you don't want, and turn on the [relay and button](configuration.md#amp-power-relay-and-button) if you have them. It uses the component from this folder (`type: local`), so local changes to the component are built in. See [configuration.md](configuration.md).
 
 ## 5. Build and flash
 

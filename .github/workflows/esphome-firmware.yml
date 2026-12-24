@@ -1,14 +1,27 @@
-# Builds the public ESP32-C3 bridge firmware. Every push to esphome-bridge produces
-# downloadable artifacts; a tag "esphome-v*" also publishes them as a GitHub release.
+# Tests and builds the bridge from the checked-out code, on pushes and pull requests.
+# build: the public ESP32-C3 firmware as downloadable artifacts; a tag "esphome-v*" also
+# publishes them as a GitHub release. compile: other chips, only to see that they still build.
 name: ESPHome firmware
 
 on:
   push:
     branches: [esphome-bridge]
     tags: ["esphome-v*"]
+  pull_request:
+    branches: [esphome-bridge]
   workflow_dispatch:
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Protocol tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Icomponents/wuzhi_amp tests/test_protocol.cpp \
+            components/wuzhi_amp/wuzhi_protocol.cpp -o tests/test_protocol
+          tests/test_protocol
+
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -21,6 +34,8 @@ jobs:
         uses: esphome/build-action@v8.1.0
         with:
           yaml-file: firmware/wuzhi-amp-${{ matrix.variant }}.yaml
+          # The component from this checkout, not the one on GitHub.
+          substitutions: component_source=../components
       - name: Name files by variant
         run: |
           mkdir -p out
@@ -33,9 +48,28 @@ jobs:
           name: wuzhi-amp-${{ matrix.variant }}
           path: out/*.bin
 
+  compile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { config: wuzhi-amp.yaml, substitutions: chip=esp32 }
+          - { config: wuzhi-amp.yaml, substitutions: chip=esp32s3 }
+          - { config: wuzhi-amp.yaml, substitutions: chip=esp32c6 }
+          - { config: wuzhi-amp-c6-zigbee.yaml, substitutions: component_source=components }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Throwaway secrets
+        run: sed "s|REPLACE_WITH_BASE64_KEY|$(openssl rand -base64 32)|" secrets.example.yaml > secrets.yaml
+      - uses: esphome/build-action@v8.1.0
+        with:
+          yaml-file: ${{ matrix.config }}
+          substitutions: ${{ matrix.substitutions }}
+
   release:
     if: startsWith(github.ref, 'refs/tags/esphome-v')
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

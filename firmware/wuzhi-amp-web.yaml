@@ -3,7 +3,7 @@
 # Uses more RAM than the lean variant.
 
 packages:
-  base: github://Deulfi/Fuzhiapp/firmware/wuzhi-amp-lean.yaml@esphome-bridge
+  base: !include wuzhi-amp-lean.yaml
 
 esphome:
   project:

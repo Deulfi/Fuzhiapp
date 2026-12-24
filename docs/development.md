@@ -10,10 +10,11 @@
 | `components/wuzhi_amp/{number,select,switch,button,binary_sensor,text_sensor}.py` | Entity platforms. |
 | `tests/test_protocol.cpp` | Host tests for the protocol core. |
 | `firmware/wuzhi-amp-lean.yaml`, `firmware/wuzhi-amp-web.yaml` | Configs of the public firmware files (Home Assistant only, and with the control page). |
-| `wuzhi-amp.yaml` | Example config using the local component. |
-| `wuzhi-amp-c6-zigbee.yaml` | ESP32-C6 Zigbee config, not part of CI or releases. |
+| `wuzhi-amp.yaml` | Example config for any chip, using the local component. |
+| `packages/power-relay.yaml` | Amp power relay and button (optional hardware), included by the configs. |
+| `wuzhi-amp-c6-zigbee.yaml` | ESP32-C6 Zigbee config, not part of releases. |
 | `secrets.example.yaml` | Template for `secrets.yaml`. |
-| `.github/workflows/esphome-firmware.yml` | Builds the firmware files and releases. |
+| `.github/workflows/esphome-firmware.yml` | Runs the tests, builds the firmware files and releases. |
 
 The protocol core is a port of the web app's `src/protocol/` on `main`. Where the web app has a rule (gain stepping, AUX priority timing, EQ retry), the bridge uses the same numbers.
 
@@ -25,6 +26,27 @@ The protocol core is a port of the web app's `src/protocol/` on `main`. Where th
 - Don't guess protocol details. Unknown behaviour goes into `OPEN_QUESTIONS.md` on `main` and gets tested first.
 - No OTA or firmware features for the amp.
 - The amp's Bluetooth address and ID string are not logged unless `log_private` is on.
+
+## Adding a control or sensor
+
+Something on the board itself (LED, knob, display) needs no C++. Use the existing entities in YAML, as `packages/power-relay.yaml` does.
+
+For something the amp can do, the beep volume is a complete example: search for `beep`.
+
+1. **Protocol** (`wuzhi_protocol.*`): a builder or parser with its limits, and a test in `tests/test_protocol.cpp`. If the command isn't in the docs on `main` yet, try it in the web app's logger first.
+2. **State** (`wuzhi_amp.h`): the value, unknown until the amp reports it; the entity pointer and its setter; an entity class that calls one method.
+3. **Read** (`wuzhi_amp.cpp`): store and publish the value where its reply or push is handled. Add the entity to the matching `needs_...()` function, or nothing asks the amp for the value on connect.
+4. **Write**: one method. If the amp isn't connected or the value isn't known yet, it sends nothing and publishes the old value again.
+5. **Disconnect**: set the value back to unknown in `reset_link_()` and publish it there, or the old value stays on display.
+6. **Platform file** (`number.py`, `switch.py`, ...): the key, the schema and the setter call.
+7. **Configs**: `wuzhi-amp.yaml` and `firmware/wuzhi-amp-lean.yaml` (the web variant includes it). If Zigbee has that kind of entity, also `wuzhi-amp-c6-zigbee.yaml`, with a new endpoint number.
+8. **Docs**: `configuration.md`, and the table in `how-it-works.md` of what is sent and when.
+
+## Adding a chip
+
+Add it to the table in [configuration.md](configuration.md#other-esp32-boards) and to `compile` in the workflow. The component itself should need no change.
+
+Publish ready-made files for a chip only after someone has used it with an amp. They also need their own config file under `firmware/` with its own `dashboard_import` address: with the C3's address, "Take control" would give the board a C3 config.
 
 ## Host tests
 
@@ -47,11 +69,16 @@ They check the E1 vectors and frame examples from `PROTOCOL.md`, frame reassembl
 ## Building
 
 - Own build with the local component: `esphome run wuzhi-amp.yaml` (see [install-command-line.md](install-command-line.md)).
-- Public firmware locally: `esphome compile firmware/wuzhi-amp-lean.yaml`. Note that it fetches the component from GitHub (`ref: esphome-bridge`), not from your folder.
+- Public firmware locally: `esphome compile firmware/wuzhi-amp-lean.yaml`. This fetches the component from GitHub. To build the one in your folder: `esphome -s component_source ../components compile firmware/wuzhi-amp-lean.yaml`.
+- The component needs ESPHome 2026.9 or newer and says so when you validate a config. If you use a newer ESPHome function, raise the version in `components/wuzhi_amp/__init__.py`.
 
 ## CI and releases
 
-`.github/workflows/esphome-firmware.yml` runs on every push to `esphome-bridge`: it builds both public variants with `esphome/build-action` and keeps the `.bin` files as run artifacts.
+`.github/workflows/esphome-firmware.yml` runs on every push to `esphome-bridge` and on pull requests. It builds the component from the checked-out code, so a fork or pull request tests its own changes.
+
+- `test` runs the host tests.
+- `build` builds both public variants for the ESP32-C3 with `esphome/build-action` and keeps the `.bin` files as run artifacts.
+- `compile` builds `wuzhi-amp.yaml` for the original ESP32, the ESP32-S3 and the ESP32-C6, and the Zigbee config, only to see that they still compile.
 
 A release:
 
@@ -67,7 +94,7 @@ A release:
    git push origin esphome-v0.1.0
    ```
 
-The workflow then publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin` as a GitHub release. `main`'s README links to the latest release.
+If the tests and both firmware builds pass, the workflow publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin` as a GitHub release. `main`'s README links to the latest release.
 
 ## Branches
 

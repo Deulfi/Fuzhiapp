@@ -1,6 +1,6 @@
 # Install: ESPHome Device Builder
 
-For people who already run the ESPHome Device Builder (Home Assistant add-on, Docker, LXC or VM). You get a normal ESPHome config you can change, updates go over Wi-Fi, and the component is fetched from GitHub, so nothing needs copying.
+For people who already run the ESPHome Device Builder (Home Assistant add-on, Docker, LXC or VM), with ESPHome 2026.9 or newer. You get a normal ESPHome config you can change, updates go over Wi-Fi, and the component is fetched from GitHub, so nothing needs copying.
 
 ## 1. Secrets
 
@@ -38,6 +38,10 @@ external_components:
 ```
 
 `refresh` is how often it checks GitHub for a newer component: `1d` once a day, `0s` on every build.
+
+If your board doesn't have an ESP32-C3, set `chip` at the top to its chip. [Other ESP32 boards](configuration.md#other-esp32-boards) lists what works.
+
+If you have a relay or button for the amp's power, add the `packages:` lines from [Amp power relay and button](configuration.md#amp-power-relay-and-button).
 
 Remove entities you don't want; all of them are optional. [configuration.md](configuration.md) explains each one.
 

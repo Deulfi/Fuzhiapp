@@ -15,7 +15,7 @@ The `ota.bin` files are for updates over Wi-Fi, not for the first flash.
 
 ## You need
 
-- an ESP32-C3 board (tested: Super Mini; the files are built for the C3 only),
+- an ESP32-C3 board (tested: Super Mini). The files only run on the C3; for other chips see [Other ESP32 boards](configuration.md#other-esp32-boards),
 - a USB-C **data** cable (charge-only cables don't work),
 - a PC with Chrome or Edge (Firefox and Safari can't flash over USB),
 - the amp switched on, within a few metres of where the board will sit.

@@ -21,7 +21,7 @@ CONF_POWER_SWITCH = "power_switch"
 wuzhi_amp_ns = cg.esphome_ns.namespace("wuzhi_amp")
 WuzhiAmp = wuzhi_amp_ns.class_("WuzhiAmp", cg.Component, ble_client.BLEClientNode)
 
-CONFIG_SCHEMA = (
+CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(WuzhiAmp),
@@ -46,9 +46,10 @@ CONFIG_SCHEMA = (
     )
     .extend(ble_client.BLE_CLIENT_SCHEMA)
     .extend(esp32_ble_tracker.ESP_BLE_DEVICE_SCHEMA)
-    .extend(cv.COMPONENT_SCHEMA)
+    .extend(cv.COMPONENT_SCHEMA),
+    # Older versions lack functions the C++ code calls, which only shows as compile errors.
+    cv.require_esphome_version(2026, 9, 0),
 )
-
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])

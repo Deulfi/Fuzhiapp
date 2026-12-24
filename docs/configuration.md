@@ -1,12 +1,12 @@
 # Configuration reference
 
-Everything below goes into the device's ESPHome YAML. [`wuzhi-amp.yaml`](../wuzhi-amp.yaml) contains all of it. Every entity is optional: leave out what you don't need, and the bridge also skips the reads that only that entity needs.
+Everything below goes into the device's ESPHome YAML and needs ESPHome 2026.9 or newer. [`wuzhi-amp.yaml`](../wuzhi-amp.yaml) contains all of it, with the amp power relay switched off. Every entity is optional: leave out what you don't need, and the bridge also skips the reads that only that entity needs.
 
 ## Required base
 
 ```yaml
 esp32:
-  board: esp32-c3-devkitm-1
+  variant: esp32c3  # your chip, see below
   framework:
     type: esp-idf
 
@@ -23,6 +23,22 @@ wuzhi_amp:
 ```
 
 `esp-idf` is needed: Wi-Fi and BLE together don't fit well on a C3 with the Arduino framework.
+
+## Other ESP32 boards
+
+The bridge has no code for a particular chip. Set `chip` at the top of [`wuzhi-amp.yaml`](../wuzhi-amp.yaml) and build. So far only the ESP32-C3 has been tested with an amp.
+
+| Chip | `chip` | Pins for the [relay and button](#amp-power-relay-and-button) | Notes |
+|---|---|---|---|
+| ESP32-C3 | `esp32c3` | GPIO4, GPIO5 | Tested. Ready-made firmware. |
+| ESP32-S3 | `esp32s3` | GPIO4, GPIO5 | |
+| ESP32 (the original) | `esp32` | GPIO4, GPIO5 | GPIO5 is a boot strapping pin, so ESPHome warns about it. That is fine for a button with a pull-up. |
+| ESP32-C6 | `esp32c6` | GPIO2, GPIO3 | GPIO4 and GPIO5 are boot strapping pins here. Can also use [Zigbee](c6-zigbee.md) instead of Wi-Fi. |
+| ESP32-C5, ESP32-C61 | `esp32c5`, `esp32c61` | GPIO4, GPIO5 | |
+| ESP32-H2 | | | No Wi-Fi. Would need a Zigbee config like [the one for the C6](c6-zigbee.md). |
+| ESP32-S2 | | | Doesn't work: no Bluetooth. |
+
+The pins only matter if you include the relay and button. Check your board's pinout first: a pin that is free on the chip can be wired to something on the board.
 
 ## `wuzhi_amp` options
 
@@ -120,7 +136,16 @@ switch:
 
 ## Amp power relay and button
 
-Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both on GPIO4 (relay) and GPIO5 (button); change them with substitutions. GPIO4 and GPIO5 are free on the ESP32-C3, the ESP32-S3 and the original ESP32 (GPIO5 is a boot strapping pin on the original ESP32, which is fine for a button with a pull-up). The ESP32-C6 needs other pins, see [c6-zigbee.md](c6-zigbee.md).
+Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both. In your own config, add [`packages/power-relay.yaml`](../packages/power-relay.yaml):
+
+```yaml
+packages:
+  power_relay: github://Deulfi/Fuzhiapp/packages/power-relay.yaml@esphome-bridge
+```
+
+If you build from a copy of this folder, remove the `#` in front of the `packages:` lines in `wuzhi-amp.yaml` instead.
+
+The relay is on GPIO4 and the button on GPIO5. GPIO4 goes high after the first boot, so make sure your board doesn't use these pins for something else; [Other ESP32 boards](#other-esp32-boards) has pins for each chip. To change the pins or the wiring, add the lines you need to `substitutions:` in your config:
 
 ```yaml
 substitutions:
@@ -131,75 +156,9 @@ substitutions:
   # Touch module (TTP223 and similar, pin high while touched): INPUT_PULLDOWN and "false".
   power_button_mode: INPUT_PULLUP
   power_button_inverted: "true"
-
-esphome:
-  # ...
-  on_boot:
-    priority: 200
-    then:
-      - lambda: |-
-          size_t mode = id(amp_power_after_restart).active_index().value_or(0);
-          bool on = mode == 1 ? true : mode == 2 ? false : id(amp_power_last);
-          if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
-          id(amp_power_booted) = true;
-
-globals:
-  - id: amp_power_last
-    type: bool
-    restore_value: true
-    initial_value: "true"
-  - id: amp_power_booted
-    type: bool
-    restore_value: false
-    initial_value: "false"
-
-wuzhi_amp:
-  ble_client_id: amp_ble
-  power_switch: amp_power
-
-switch:
-  - platform: gpio
-    id: amp_power
-    name: Amp power
-    pin:
-      number: ${power_relay_pin}
-      inverted: ${power_relay_inverted}
-    restore_mode: ALWAYS_OFF
-    on_state:
-      - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
-    disabled_by_default: true
-
-select:
-  - platform: template
-    id: amp_power_after_restart
-    name: Amp power after restart
-    entity_category: config
-    options:
-      - Last state
-      - "On"
-      - "Off"
-    initial_option: Last state
-    optimistic: true
-    restore_value: true
-    disabled_by_default: true
-
-binary_sensor:
-  - platform: gpio
-    id: amp_power_button
-    name: Amp power button
-    pin:
-      number: ${power_button_pin}
-      mode: ${power_button_mode}
-      inverted: ${power_button_inverted}
-    filters:
-      - delayed_on: 30ms
-      - delayed_off: 30ms
-    disabled_by_default: true
-    on_press:
-      - switch.toggle: amp_power
 ```
 
-- `power_switch` (any switch) tells the bridge whether the amp has power. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). This mainly stops pointless retries against an amp without power.
+- The package sets the `power_switch` option of `wuzhi_amp`, which tells the bridge whether the amp has power. Without the package, you can set it to any other switch in your config. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). This mainly stops pointless retries against an amp without power.
 - Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.
 - Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
 - The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.

@@ -1,6 +1,6 @@
 # ESP32-C6 over Zigbee
 
-[`wuzhi-amp-c6-zigbee.yaml`](../wuzhi-amp-c6-zigbee.yaml) turns an ESP32-C6 Super Mini into a Zigbee version of the bridge: Bluetooth LE to the amp, Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi, no ESPHome integration in Home Assistant.
+[`wuzhi-amp-c6-zigbee.yaml`](../wuzhi-amp-c6-zigbee.yaml) turns an ESP32-C6 Super Mini into a Zigbee version of the bridge: Bluetooth LE to the amp, Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi, no ESPHome integration in Home Assistant. To use a C6 over Wi-Fi instead, see [Other ESP32 boards](configuration.md#other-esp32-boards).
 
 **Status: compiles with ESPHome 2026.11.2, not yet tested on a board or an amp.**
 

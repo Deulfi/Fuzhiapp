@@ -26,7 +26,7 @@ You need an ESP32-C3 board (the "Super Mini" is a cheap one), a USB data cable, 
 
 The [install guide](docs/install-firmware-file.md) has more detail, including updates and using several amps.
 
-If you already use ESPHome, or have a different ESP32 board with Bluetooth LE, build the firmware yourself from [`wuzhi-amp.yaml`](wuzhi-amp.yaml), with the [Device Builder](docs/install-device-builder.md) or on the [command line](docs/install-command-line.md).
+If you already use ESPHome, or have [another ESP32 board](docs/configuration.md#other-esp32-boards) with Bluetooth LE, build the firmware yourself from [`wuzhi-amp.yaml`](wuzhi-amp.yaml), with the [Device Builder](docs/install-device-builder.md) or on the [command line](docs/install-command-line.md).
 
 ## Good to know
 
@@ -36,7 +36,7 @@ The bridge looks for an amp whose name starts with "wuzhi". If yours is called s
 
 ## Documentation
 
-- [configuration.md](docs/configuration.md): all entities and options, wiring a relay and button
+- [configuration.md](docs/configuration.md): all entities and options, other ESP32 boards, wiring a relay and button
 - [c6-zigbee.md](docs/c6-zigbee.md): ESP32-C6 over Zigbee instead of Wi-Fi (not yet tested)
 - [troubleshooting.md](docs/troubleshooting.md): common problems and fixes
 - [how-it-works.md](docs/how-it-works.md): what the bridge sends to the amp and when

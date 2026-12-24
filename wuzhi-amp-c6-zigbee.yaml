@@ -12,10 +12,13 @@ substitutions:
   # Push button to GND: INPUT_PULLUP and "true".
   power_button_mode: INPUT_PULLDOWN
   power_button_inverted: "false"
+  # Where the component comes from; CI builds the one in this folder (components).
+  component_source: github://Deulfi/Fuzhiapp@esphome-bridge
 
 esphome:
   name: wuzhi-amp-zigbee
   friendly_name: Wuzhi Amp Zigbee
+  min_version: 2026.11.0
   on_boot:
     # Set the amp power as "Amp power after restart" says.
     priority: 200
@@ -46,11 +49,7 @@ esp32:
       CONFIG_ESP_COEX_SW_COEXIST_ENABLE: y
 
 external_components:
-  - source:
-      type: git
-      url: https://github.com/Deulfi/Fuzhiapp
-      ref: esphome-bridge
-      path: components
+  - source: ${component_source}
     components: [wuzhi_amp]
     refresh: 0s
 
