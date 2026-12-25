@@ -1,7 +1,7 @@
 # ESP32-C6 Super Mini as a Zigbee bridge to a Wuzhi ZK-502MT amp: Bluetooth LE to the amp,
 # Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi, so updates go over USB. See docs/c6-zigbee.md.
 #
-# Compiles with ESPHome 2026.11.2; not yet tested on a board.
+# Compiles with ESPHome 2026.12.1; not yet tested on a board.
 
 substitutions:
   # Not GPIO4/GPIO5 as on the C3: those are boot strapping pins on the C6.
@@ -72,7 +72,6 @@ ble_client:
 
 wuzhi_amp:
   ble_client_id: amp_ble
-  power_switch: amp_power
 
 # ESPHome's Zigbee knows switches, numbers and sensors, but no selects or buttons. The
 # selects and buttons below are internal; switches and numbers stand in for them.
@@ -102,10 +101,8 @@ button:
 switch:
   # The pin stays high for as long as the amp is on.
   - platform: gpio
-    id: amp_power
-    name: Amp power
-    endpoint: 1
-    cluster: on_off
+    id: amp_power_relay
+    internal: true
     pin:
       number: ${power_relay_pin}
       inverted: ${power_relay_inverted}
@@ -113,6 +110,13 @@ switch:
     on_state:
       - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
   - platform: wuzhi_amp
+    # Off moves the amp to Bluetooth first: it pops loudly if it loses power on AUX.
+    amp_power:
+      id: amp_power
+      name: Amp power
+      endpoint: 1
+      cluster: on_off
+      relay: amp_power_relay
     mute:
       name: Mute
       endpoint: 2

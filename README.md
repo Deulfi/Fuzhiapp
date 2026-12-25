@@ -10,7 +10,7 @@ If you only want to control the amp from a phone or computer, use the [web app](
 - AUX priority: the amp starts on Bluetooth and jumps back to it when a phone connects. With this on, the bridge puts it back on AUX as long as a cable is plugged in
 - The amp's beeps and their volume
 - Disconnecting the phone
-- The amp's power, if you add a relay. You can also connect a push button for it
+- The amp's power, if you add a relay. It turns off without the loud pop that the amp makes on AUX, and comes back on the source you used last. You can also connect a push button for it
 
 There are also sensors for the AUX cable, Bluetooth audio and the connection to the amp. Gain goes up in small steps, so the volume never jumps.
 

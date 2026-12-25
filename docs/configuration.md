@@ -158,10 +158,31 @@ substitutions:
   power_button_inverted: "true"
 ```
 
-- The package sets the `power_switch` option of `wuzhi_amp`, which tells the bridge whether the amp has power. Without the package, you can set it to any other switch in your config. Off: the bridge disconnects, doesn't try to connect and stops BLE scanning. On: it scans and connects again (if Auto-connect is on). This mainly stops pointless retries against an amp without power.
+- Off is quiet: the amp pops loudly if it loses power on AUX, so the bridge switches it to Bluetooth first and cuts the power once the amp reports Bluetooth, or after 2 s if it doesn't.
+- That needs the connection to the amp. Without it (Auto-connect off, or another app holds the amp), the power goes off at once, and the amp pops if it was on AUX.
+- While the power is off, the bridge doesn't try to connect and stops BLE scanning, so it doesn't keep looking for an amp without power. On: it scans, connects (if Auto-connect is on) and switches back to the last [source](#source).
 - Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.
 - Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
 - The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
+
+### Your own relay config
+
+Without the package, put `amp_power` in front of any switch in your config that cuts the amp's power:
+
+```yaml
+switch:
+  - platform: gpio
+    id: amp_power_relay
+    internal: true
+    pin: GPIO4
+  - platform: wuzhi_amp
+    amp_power:
+      id: amp_power
+      name: Amp power
+      relay: amp_power_relay
+```
+
+In automations, switch `amp_power`, not the relay. Older configs name the relay as `power_switch` under `wuzhi_amp:` instead. That still works, but the power-off isn't quiet.
 
 ### MOSFET instead of a relay
 
@@ -173,7 +194,7 @@ No config change is needed: the pin stays high for as long as Amp power is on. K
 - Size it for the amp's supply voltage and at least its adapter's current, with headroom for the inrush into the amp's capacitors.
 - Put a 10 kOhm resistor from the control pin to GND, so the amp stays off while the board boots.
 - The board itself must be powered from before the switch.
-- The pin drops while the board restarts, also after an update, so the amp loses power for a moment. A relay does the same.
+- The pin drops while the board restarts, also after an update, so the amp loses power for a moment. A relay does the same. On AUX that pops: turn Amp power off first.
 
 ## Source
 
@@ -184,12 +205,12 @@ select:
       name: Source
 ```
 
-- Bluetooth, AUX, or Idle. Idle is only shown (the amp has no source); selecting it does nothing.
-- "Not connected" while the bridge has no link (ESPHome selects can't be "unknown"); selecting it does nothing. The EQ select does the same.
+- Bluetooth or AUX. Unknown while the bridge isn't connected to the amp, and while the amp has no source (idle). The Amp connected sensor tells the two apart.
 - Follows the amp live (source push, SysInfo push).
 - Bluetooth while already on Bluetooth sends nothing: the switch would drop the phone's audio link.
 - AUX without a cable sends nothing; the amp would ignore it.
 - Picking Bluetooth pauses AUX priority, picking AUX resumes it (see AUX priority).
+- The amp always starts on Bluetooth. If [Amp power](#amp-power-relay-and-button) switches it, the bridge goes back to the last source after a power-on. The switch to Bluetooth before a power-off doesn't count as the last source. AUX needs a cable in, and a connection within 2 minutes of the power-on. If AUX priority is on, it decides instead.
 
 ## EQ
 
@@ -206,7 +227,7 @@ number:
     # eq_63, eq_125, eq_250, eq_500, eq_1k, eq_2k, eq_4k, eq_8k, eq_16k the same way
 ```
 
-- Presets Normal, Rock, Pop, Classical, Jazz, Country, and User.
+- Presets Normal, Rock, Pop, Classical, Jazz, Country, and User. Unknown until the amp has reported its EQ.
 - The bands appear under Configuration on the device page, sorted by name ("EQ 1 kHz" before "EQ 31 Hz"). `entity_category: ""` moves a band to Controls; a dashboard card keeps your order.
 - The band numbers show the curve the amp reports, also for presets. Changing a band (-12..+12 dB) writes the User EQ with that band changed.
 - The EQ only affects Bluetooth audio, not AUX.
@@ -225,6 +246,7 @@ switch:
 Off by default; the setting is kept across reboots of the board. Same rules as the web app, except that it also acts on connect:
 
 - Switches to AUX when the bridge connects and finds the amp on Bluetooth or idle with a cable in (an amp that just got power starts on Bluetooth). The web app doesn't do this.
+- It wins over the last source: with a cable in, the amp goes to AUX after every power-on, even if you last used Bluetooth.
 - Then reacts to changes the amp reports: AUX cable plugged in, or the amp moving to Bluetooth or idle. Turning AUX priority on switches nothing by itself.
 - Switches to AUX only while a cable is in. Never disconnects the phone.
 - At most one switch every 2 s and 6 per minute, then a pause of a minute. Each switch is checked again 2.5 s later, because a phone often pulls the amp back.
@@ -280,7 +302,7 @@ text_sensor:
 - AUX cable: from the amp's state, updated by its push.
 - Bluetooth audio: the amp has no push for it, so it is re-read every 30 s and after each source change.
 - Amp connected: the bridge holds an authenticated link.
-- While not connected, gain, AUX cable, Bluetooth audio, beep volume and the EQ bands show as unknown, and the two selects show "Not connected".
+- While not connected, gain, AUX cable, Bluetooth audio, beep volume, the EQ bands and the two selects show as unknown.
 - Amp firmware: from the Wuzhi model query, "V002.10" on the ZK-502MT. Amp protocol: from GetTargetInfo, "2.1".
 
 ## Control page

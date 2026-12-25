@@ -10,12 +10,11 @@ DEPENDENCIES = ["wuzhi_amp"]
 
 CONF_SOURCE = "source"
 CONF_EQ = "eq"
-# Order matters: the C++ side uses the index (0 Bluetooth, 1 AUX, 2 Idle).
-# "Not connected" (last) is shown while the bridge has no link; it can't be picked.
-SOURCE_OPTIONS = ["Bluetooth", "AUX", "Idle", "Not connected"]
+# Order matters: the C++ side uses the index (0 Bluetooth, 1 AUX).
+SOURCE_OPTIONS = ["Bluetooth", "AUX"]
 
-# Mode order 0-6 as the amp numbers them (OPEN_QUESTIONS S7), then "Not connected".
-EQ_OPTIONS = ["Normal", "Rock", "Pop", "Classical", "Jazz", "Country", "User", "Not connected"]
+# Mode order 0-6 as the amp numbers them (OPEN_QUESTIONS S7).
+EQ_OPTIONS = ["Normal", "Rock", "Pop", "Classical", "Jazz", "Country", "User"]
 
 SourceSelect = wuzhi_amp_ns.class_("SourceSelect", select.Select)
 EqSelect = wuzhi_amp_ns.class_("EqSelect", select.Select)

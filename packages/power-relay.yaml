@@ -41,24 +41,26 @@ globals:
     restore_value: false
     initial_value: "false"
 
-wuzhi_amp:
-  # While this switch is off: no connecting, no BLE scanning.
-  power_switch: amp_power
-
 switch:
   # Amp power relay. Starts off; on_boot then sets it as "Amp power after restart" says
   # (default: last state; on the first time, so the bridge also works without a relay).
   - platform: gpio
-    id: amp_power
-    name: Amp power
-    icon: mdi:power
+    id: amp_power_relay
+    internal: true
     pin:
       number: ${power_relay_pin}
       inverted: ${power_relay_inverted}
     restore_mode: ALWAYS_OFF
     on_state:
       - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
-    disabled_by_default: true
+  # Always switch this one, not the relay: off moves the amp to Bluetooth first, because it
+  # pops loudly if it loses power on AUX. While it is off: no connecting, no BLE scanning.
+  - platform: wuzhi_amp
+    amp_power:
+      id: amp_power
+      name: Amp power
+      relay: amp_power_relay
+      disabled_by_default: true
 
 select:
   # What the amp power relay does after the board restarts or gets power back.

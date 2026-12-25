@@ -83,6 +83,8 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void set_auto_connect_switch(switch_::Switch *s) { this->auto_connect_switch_ = s; }
   // Relay that powers the amp. Off: no connecting and no BLE scanning; on: connect again.
   void set_power_switch(switch_::Switch *s) { this->power_switch_ = s; }
+  // The relay behind AmpPowerSwitch, which is the power switch then.
+  void set_power_relay(switch_::Switch *s) { this->power_relay_ = s; }
 #endif
 #ifdef USE_TEXT_SENSOR
   void set_firmware_sensor(text_sensor::TextSensor *s) { this->firmware_sensor_ = s; }
@@ -96,7 +98,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void nudge_gain(int delta);
   // On: gain to 0 in one write. Off: back to the old gain, stepped, capped.
   void set_mute(bool on);
-  // Index in the source select: 0 Bluetooth, 1 AUX. The other options are display only.
+  // Index in the source select: 0 Bluetooth, 1 AUX.
   void request_source(size_t index);
   void set_aux_priority(bool on);
   // Mode 0-6 (Normal .. User).
@@ -113,6 +115,9 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void set_auto_connect_enabled(bool on);
   void connect_now();
   void disconnect_now();
+  // On: relay on. Off: to Bluetooth first, then relay off; the amp pops loudly if it loses power on AUX.
+  void request_amp_power(bool on);
+  // The amp got or lost its power.
   void set_amp_power(bool on);
   // Drops the stored amp and adopts the next one found.
   void forget_amp();
@@ -145,6 +150,8 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   // running, and auto-connect is on or a Connect press still wanted.
   void update_auto_connect_();
   void set_scanning_(bool on);
+  void power_off_step_();
+  bool restoring_() const;
 
   bool write_(const wuzhi_proto::Bytes &bytes);
   // Sends a command that expects a reply. handler gets the reply, or nullptr on timeout.
@@ -200,6 +207,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   switch_::Switch *aux_priority_switch_{nullptr};
   switch_::Switch *auto_connect_switch_{nullptr};
   switch_::Switch *power_switch_{nullptr};
+  switch_::Switch *power_relay_{nullptr};
 #endif
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *firmware_sensor_{nullptr};
@@ -236,6 +244,9 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   uint32_t backoff_ms_{0};
   uint32_t reconnect_at_{0};
 
+  // amp power
+  uint32_t power_off_deadline_{0};  // set while waiting for the amp to go to Bluetooth
+
   // auto-find
   std::string name_prefix_{"wuzhi"};
   uint64_t configured_address_{0};  // from ble_client mac_address; 0 = find automatically
@@ -258,6 +269,11 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   bool source_in_flight_{false};
   bool target_info_seen_{false};
   uint32_t next_target_poll_at_{0};
+
+  // last source (stored), restored after a power-on: the amp itself always starts on Bluetooth
+  bool last_aux_{false};
+  ESPPreferenceObject last_aux_pref_;
+  uint32_t restore_until_{0};
 
   // EQ (attr 4)
   int eq_mode_{-1};
@@ -341,6 +357,11 @@ class AuxPrioritySwitch : public switch_::Switch, public Parented<WuzhiAmp> {
 class AutoConnectSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
  protected:
   void write_state(bool state) override { this->parent_->set_auto_connect_enabled(state); }
+};
+
+class AmpPowerSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
+ protected:
+  void write_state(bool state) override { this->parent_->request_amp_power(state); }
 };
 #endif
 

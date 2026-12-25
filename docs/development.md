@@ -22,7 +22,7 @@ The protocol core is a port of the web app's `src/protocol/` on `main`. Where th
 
 - Clean-room: implement only from the docs on `main` and tests on your own amp. No vendor code or assets.
 - Never build a gain or beep value above the cap; keep that check in the protocol core.
-- On connect, send only the reads that an entity or option needs. A write on connect must be something the user turned on (AUX priority).
+- On connect, send only the reads that an entity or option needs. The only write on connect is a switch to AUX, for AUX priority (if the user turned it on) or for the last source after a power-on.
 - Don't guess protocol details. Unknown behaviour goes into `OPEN_QUESTIONS.md` on `main` and gets tested first.
 - No OTA or firmware features for the amp.
 - The amp's Bluetooth address and ID string are not logged unless `log_private` is on.
