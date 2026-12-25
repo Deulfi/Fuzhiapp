@@ -49,10 +49,10 @@ The bridge changes a setting only when you do, with three exceptions: the EQ ret
 | you change source | Function command (BT `FF 00`, AUX `FF 03`) | write |
 | you change EQ or a band | SetSysInfo attr 4 | write |
 | the amp refused your EQ, then Bluetooth audio connects or the source changes | the same EQ again | write |
-| you change beep | Wuzhi `0x02` | write |
+| you press Beep or change its volume | Wuzhi `0x02` | write |
 | you press Disconnect phone audio | (Function BT,) opcode `0x06` | write |
 | AUX priority on, a cable in, and the amp on Bluetooth or idle on connect or after leaving AUX | Function AUX | write |
-| you turn Amp power off, and the amp isn't on Bluetooth | Function BT; the relay opens once the amp reports Bluetooth, at the latest after 2 s | write |
+| you turn Amp power off, and the amp isn't on Bluetooth | Function BT; the relay opens 0.5 s after the amp reports Bluetooth, at the latest after 2.5 s | write |
 | connect within 2 minutes of a power-on, AUX was the last source, and a cable is in | Function AUX | write |
 
 ## Safety rules

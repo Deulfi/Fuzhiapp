@@ -62,6 +62,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void set_pair(bool v) { this->pair_ = v; }
   void set_max_gain(int v) { this->max_gain_ = v; }
   void set_gain_buttons(bool v) { this->gain_buttons_ = v; }
+  void set_beep_button(bool v) { this->beep_button_ = v; }
 #ifdef USE_NUMBER
   void set_gain_number(number::Number *n) { this->gain_number_ = n; }
   void set_beep_volume_number(number::Number *n) { this->beep_volume_number_ = n; }
@@ -78,7 +79,6 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
 #endif
 #ifdef USE_SWITCH
   void set_mute_switch(switch_::Switch *s) { this->mute_switch_ = s; }
-  void set_beep_switch(switch_::Switch *s) { this->beep_switch_ = s; }
   void set_aux_priority_switch(switch_::Switch *s) { this->aux_priority_switch_ = s; }
   void set_auto_connect_switch(switch_::Switch *s) { this->auto_connect_switch_ = s; }
   // Relay that powers the amp. Off: no connecting and no BLE scanning; on: connect again.
@@ -105,7 +105,8 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void request_eq(size_t mode);
   // EQ band 0-9 (31 Hz .. 16 kHz) in dB: switches to the User EQ with that band changed.
   void request_eq_band(int band, float db);
-  void request_beep(int on, int volume);  // -1 = keep the current value
+  void request_beep(int volume);  // sets the volume (0 = off); the amp then plays the beep
+  void play_beep() { this->request_beep(this->beep_volume_); }
   // Drops the phone's or computer's Bluetooth audio link.
   void disconnect_phone();
   // "Auto-connect" (switch, kept across reboots): reconnect by itself after a drop or a reboot.
@@ -203,7 +204,6 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
 #endif
 #ifdef USE_SWITCH
   switch_::Switch *mute_switch_{nullptr};
-  switch_::Switch *beep_switch_{nullptr};
   switch_::Switch *aux_priority_switch_{nullptr};
   switch_::Switch *auto_connect_switch_{nullptr};
   switch_::Switch *power_switch_{nullptr};
@@ -221,6 +221,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   uint32_t auth_delay_ms_{1000};
   int max_gain_{40};
   bool gain_buttons_{false};
+  bool beep_button_{false};
 
   // Timers (*_at_, *_deadline_) hold the millis() value they fire at; 0 = not set.
 
@@ -246,6 +247,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
 
   // amp power
   uint32_t power_off_deadline_{0};  // set while waiting for the amp to go to Bluetooth
+  uint32_t source_since_{0};        // millis() of the last source change
 
   // auto-find
   std::string name_prefix_{"wuzhi"};
@@ -285,7 +287,6 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   int8_t eq_pending_gains_[10]{};
 
   // beep
-  int beep_on_{-1};
   int beep_volume_{-1};
 
   // disconnect phone audio (PWA dropPhone), a small state machine run from loop()
@@ -313,7 +314,7 @@ class GainNumber : public number::Number, public Parented<WuzhiAmp> {
 
 class BeepVolumeNumber : public number::Number, public Parented<WuzhiAmp> {
  protected:
-  void control(float value) override { this->parent_->request_beep(-1, static_cast<int>(std::lround(value))); }
+  void control(float value) override { this->parent_->request_beep(static_cast<int>(std::lround(value))); }
 };
 
 class EqBandNumber : public number::Number, public Parented<WuzhiAmp> {
@@ -344,11 +345,6 @@ class MuteSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
   void write_state(bool state) override { this->parent_->set_mute(state); }
 };
 
-class BeepSwitch : public switch_::Switch, public Parented<WuzhiAmp> {
- protected:
-  void write_state(bool state) override { this->parent_->request_beep(state ? 1 : 0, -1); }
-};
-
 class AuxPrioritySwitch : public switch_::Switch, public Parented<WuzhiAmp> {
  protected:
   void write_state(bool state) override { this->parent_->set_aux_priority(state); }
@@ -373,6 +369,11 @@ class GainStepButton : public button::Button, public Parented<WuzhiAmp> {
  protected:
   void press_action() override { this->parent_->nudge_gain(this->delta_); }
   int delta_{1};
+};
+
+class BeepButton : public button::Button, public Parented<WuzhiAmp> {
+ protected:
+  void press_action() override { this->parent_->play_beep(); }
 };
 
 class DisconnectPhoneButton : public button::Button, public Parented<WuzhiAmp> {

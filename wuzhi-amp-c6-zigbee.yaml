@@ -97,6 +97,9 @@ button:
     disconnect:
       id: amp_disconnect
       internal: true
+    beep:
+      id: amp_beep
+      internal: true
 
 switch:
   # The pin stays high for as long as the amp is on.
@@ -123,9 +126,17 @@ switch:
     aux_priority:
       name: AUX priority
       endpoint: 3
-    beep:
-      name: Beep
-      endpoint: 4
+  # Turn on to hear the beep at its set volume; goes back off by itself.
+  - platform: template
+    id: beep_switch
+    name: Beep
+    endpoint: 4
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - button.press: amp_beep
+      - delay: 1s
+      - switch.turn_off: beep_switch
   # On: AUX. Off: Bluetooth.
   - platform: template
     name: AUX source

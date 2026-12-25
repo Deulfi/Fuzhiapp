@@ -30,7 +30,7 @@ ESPHome's Zigbee has no selects and buttons, so switches and numbers stand in. Z
 | 1 | Amp power | switch |
 | 2 | Mute | switch |
 | 3 | AUX priority | switch |
-| 4 | Beep | switch |
+| 4 | Beep | switch, goes back off by itself |
 | 5 | AUX source | switch: on AUX, off Bluetooth |
 | 6 | Amp link | switch: off disconnects and stays off, for the web app or vendor app |
 | 7 | Disconnect phone audio | switch, goes back off by itself |

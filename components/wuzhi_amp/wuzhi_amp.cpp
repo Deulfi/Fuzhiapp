@@ -27,6 +27,9 @@ static const uint16_t NOTIFY_CHAR_UUID = 0xAE02;
 static const size_t CHUNK = 20;                   // the PWA also writes 20-byte chunks
 static const uint32_t AUTH_STEP_TIMEOUT_MS = 2000;  // spec §4: 2 s per step
 static const uint32_t REPLY_TIMEOUT_MS = 2000;
+// Losing power right when it reports Bluetooth, the amp still pops; 0.5 s later it was quiet
+// (heard on a ZK-502MT, 2026-12-25).
+static const uint32_t QUIET_AFTER_MS = 500;
 static const uint32_t CCCD_FALLBACK_MS = 1000;
 static const uint32_t PAIR_TIMEOUT_MS = 15000;
 static const uint32_t BACKOFF_MIN_MS = 30000;
@@ -154,7 +157,6 @@ void WuzhiAmp::reset_link_() {
   this->priority_gave_up_ = false;
   this->priority_try_count_ = 0;
   this->priority_recheck_at_ = 0;
-  this->beep_on_ = -1;
   this->beep_volume_ = -1;
   this->drop_ = Drop::IDLE;
   this->drop_waiting_ = false;
@@ -449,10 +451,7 @@ bool WuzhiAmp::needs_target_poll_() const {
 }
 
 bool WuzhiAmp::needs_beep_() const {
-  bool need = false;
-#ifdef USE_SWITCH
-  need |= this->beep_switch_ != nullptr;
-#endif
+  bool need = this->beep_button_;
 #ifdef USE_NUMBER
   need |= this->beep_volume_number_ != nullptr;
 #endif
@@ -713,6 +712,7 @@ void WuzhiAmp::set_source_(proto::Source s, const char *why) {
   ESP_LOGI(TAG, "Source: %s (%s)", proto::source_name(s), why);
   const bool was_known = this->source_ != proto::Source::UNKNOWN;
   this->source_ = s;
+  this->source_since_ = millis();
   this->publish_source_();
   // Remember it for the next power-on, but not the Bluetooth of a start or before a power-off.
   const bool aux = s == proto::Source::AUX;
@@ -726,6 +726,7 @@ void WuzhiAmp::set_source_(proto::Source s, const char *why) {
   // Whichever of source and cable is known last triggers that check.
   const char *change = s == proto::Source::IDLE ? "amp went idle" : "Bluetooth took over";
   this->enforce_priority_(was_known ? change : "on connect");
+  if (this->power_off_deadline_ != 0 && s != proto::Source::BLUETOOTH) this->switch_source_(false, "before power-off");
   // A source change often means Bluetooth audio connected or dropped: re-read it. Not for the
   // first value after connecting, which comes from the reads just made.
   if (was_known && this->needs_target_poll_()) this->query_target_info_now_();
@@ -1031,9 +1032,8 @@ void WuzhiAmp::on_wuzhi_push_(uint8_t cmd, const proto::Bytes &data) {
   if (cmd == proto::wuzhi_cmd::SOURCE_PUSH && data.size() == 1) {
     this->set_source_(proto::source_from_push(data[0]), "push");
   } else if (cmd == proto::wuzhi_cmd::BEEP_READ && data.size() == 2) {
-    this->beep_on_ = data[0] ? 1 : 0;
     this->beep_volume_ = data[1];
-    ESP_LOGI(TAG, "Beep %s, volume %d", this->beep_on_ ? "on" : "off", this->beep_volume_);
+    ESP_LOGI(TAG, "Beep %s, volume %d", data[0] ? "on" : "off", this->beep_volume_);
     this->publish_beep_();
   } else if (cmd == proto::wuzhi_cmd::MODEL_QUERY) {
     proto::ModelInfo m;
@@ -1048,10 +1048,6 @@ void WuzhiAmp::on_wuzhi_push_(uint8_t cmd, const proto::Bytes &data) {
 }
 
 void WuzhiAmp::publish_beep_() {
-#ifdef USE_SWITCH
-  // Switches can't be "unknown": off while the amp hasn't reported it.
-  if (this->beep_switch_ != nullptr) this->beep_switch_->publish_state(this->beep_on_ == 1);
-#endif
 #ifdef USE_NUMBER
   if (this->beep_volume_number_ != nullptr) {
     this->beep_volume_number_->publish_state(this->beep_volume_ < 0 ? NAN : static_cast<float>(this->beep_volume_));
@@ -1059,32 +1055,30 @@ void WuzhiAmp::publish_beep_() {
 #endif
 }
 
-void WuzhiAmp::request_beep(int on, int volume) {
-  if (this->link_ != Link::READY || this->beep_on_ < 0 || this->beep_volume_ < 0) {
-    ESP_LOGW(TAG, "Beep change ignored: amp not connected or beep not known yet");
+void WuzhiAmp::request_beep(int volume) {
+  if (this->link_ != Link::READY || this->beep_volume_ < 0) {
+    ESP_LOGW(TAG, "Beep ignored: amp not connected or beep volume not known yet");
     this->publish_beep_();
     return;
   }
-  const int new_on = on < 0 ? this->beep_on_ : on;
-  int new_vol = volume < 0 ? this->beep_volume_ : volume;
   const int limit = std::min(this->max_gain_, proto::BEEP_VOLUME_MAX);
-  if (new_vol > limit) {
-    ESP_LOGW(TAG, "Beep volume %d is above the limit %d, using %d", new_vol, limit, limit);
-    new_vol = limit;
+  if (volume > limit) {
+    ESP_LOGW(TAG, "Beep volume %d is above the limit %d, using %d", volume, limit, limit);
+    volume = limit;
   }
-  proto::Bytes frame = proto::beep_set_frame(new_on == 1, new_vol, this->max_gain_);
+  // Always "on", also if the vendor app turned the beep off: volume 0 is the off setting here.
+  proto::Bytes frame = proto::beep_set_frame(true, volume, this->max_gain_);
   if (frame.empty()) {
     this->publish_beep_();
     return;
   }
-  ESP_LOGI(TAG, "Beep %s, volume %d", new_on ? "on" : "off", new_vol);
-  this->request_(proto::op::CUSTOM, frame, [this, new_on, new_vol](const proto::Frame *reply) {
+  ESP_LOGI(TAG, "Beep, volume %d", volume);
+  this->request_(proto::op::CUSTOM, frame, [this, volume](const proto::Frame *reply) {
     if (reply != nullptr && reply->status == 0) {
-      // The amp only acknowledges (AA 02 02 80 55); take the values as sent, like the PWA.
-      this->beep_on_ = new_on;
-      this->beep_volume_ = new_vol;
+      // The amp only acknowledges (AA 02 02 80 55); take the volume as sent, like the PWA.
+      this->beep_volume_ = volume;
     } else {
-      ESP_LOGW(TAG, "Beep change not confirmed");
+      ESP_LOGW(TAG, "Beep not confirmed");
     }
     this->publish_beep_();
   });
@@ -1254,12 +1248,14 @@ void WuzhiAmp::disconnect_now() {
 void WuzhiAmp::request_amp_power(bool on) {
 #ifdef USE_SWITCH
   if (on) {
-    this->power_off_deadline_ = 0;  // cancels a power-off that still waits for the amp
+    const bool cancelled = this->power_off_deadline_ != 0;
+    this->power_off_deadline_ = 0;
     this->power_relay_->turn_on();
+    if (cancelled && this->last_aux_) this->switch_source_(true, "power-off cancelled");
     return;
   }
   if (this->power_off_deadline_ != 0) return;
-  this->power_off_deadline_ = in_ms(REPLY_TIMEOUT_MS);
+  this->power_off_deadline_ = in_ms(REPLY_TIMEOUT_MS + QUIET_AFTER_MS);
   // Not when it is on Bluetooth already: that would only drop the phone's audio link (S4).
   if (this->link_ == Link::READY && this->source_ != proto::Source::BLUETOOTH) {
     this->switch_source_(false, "before power-off");
@@ -1268,11 +1264,12 @@ void WuzhiAmp::request_amp_power(bool on) {
 #endif
 }
 
-// Opens the relay once the amp reports Bluetooth; at once without a connection.
+// Opens the relay QUIET_AFTER_MS after the amp reported Bluetooth; at once without a connection.
 void WuzhiAmp::power_off_step_() {
 #ifdef USE_SWITCH
   if (this->power_off_deadline_ == 0) return;
-  if (this->link_ == Link::READY && this->source_ != proto::Source::BLUETOOTH) {
+  const bool quiet = this->source_ == proto::Source::BLUETOOTH && millis() - this->source_since_ >= QUIET_AFTER_MS;
+  if (this->link_ == Link::READY && !quiet) {
     if (!due(this->power_off_deadline_)) return;
     ESP_LOGW(TAG, "The amp didn't go to Bluetooth; switching it off anyway");
   }

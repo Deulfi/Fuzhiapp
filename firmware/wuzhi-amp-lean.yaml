@@ -123,11 +123,11 @@ switch:
       name: Mute
     auto_connect:
       name: Auto-connect
-    beep:
-      name: Beep
 
 button:
   - platform: wuzhi_amp
+    beep:
+      name: Beep
     forget_amp:
       name: Forget amp
     disconnect_phone:

@@ -8,7 +8,7 @@ If you only want to control the amp from a phone or computer, use the [web app](
 
 - Source, gain, mute, EQ presets and the 10 EQ bands (the EQ only affects Bluetooth audio)
 - AUX priority: the amp starts on Bluetooth and jumps back to it when a phone connects. With this on, the bridge puts it back on AUX as long as a cable is plugged in
-- The amp's beeps and their volume
+- The volume of the amp's beeps, with a button to hear it
 - Disconnecting the phone
 - The amp's power, if you add a relay. It turns off without the loud pop that the amp makes on AUX, and comes back on the source you used last. You can also connect a push button for it
 

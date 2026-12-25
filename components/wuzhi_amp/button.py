@@ -1,4 +1,4 @@
-"""Connection, gain step, Forget amp and Disconnect phone audio as Home Assistant buttons."""
+"""Connection, gain step, beep, Forget amp and Disconnect phone audio as Home Assistant buttons."""
 
 import esphome.codegen as cg
 from esphome.components import button
@@ -15,12 +15,14 @@ CONF_CONNECT = "connect"
 CONF_DISCONNECT = "disconnect"
 CONF_GAIN_UP = "gain_up"
 CONF_GAIN_DOWN = "gain_down"
+CONF_BEEP = "beep"
 
 ForgetAmpButton = wuzhi_amp_ns.class_("ForgetAmpButton", button.Button)
 DisconnectPhoneButton = wuzhi_amp_ns.class_("DisconnectPhoneButton", button.Button)
 ConnectButton = wuzhi_amp_ns.class_("ConnectButton", button.Button)
 DisconnectButton = wuzhi_amp_ns.class_("DisconnectButton", button.Button)
 GainStepButton = wuzhi_amp_ns.class_("GainStepButton", button.Button)
+BeepButton = wuzhi_amp_ns.class_("BeepButton", button.Button)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -48,13 +50,17 @@ CONFIG_SCHEMA = cv.Schema(
         # One gain step up / down, capped like the gain number. Easier than the slider on a phone.
         cv.Optional(CONF_GAIN_UP): button.button_schema(GainStepButton, icon="mdi:volume-plus"),
         cv.Optional(CONF_GAIN_DOWN): button.button_schema(GainStepButton, icon="mdi:volume-minus"),
+        # Plays the amp's connection sound at the set beep volume.
+        cv.Optional(CONF_BEEP): button.button_schema(
+            BeepButton, icon="mdi:bell-ring", entity_category=ENTITY_CATEGORY_CONFIG
+        ),
     }
 )
 
 
 async def to_code(config):
     amp = await cg.get_variable(config[CONF_WUZHI_AMP_ID])
-    for key in (CONF_FORGET_AMP, CONF_DISCONNECT_PHONE, CONF_CONNECT, CONF_DISCONNECT):
+    for key in (CONF_FORGET_AMP, CONF_DISCONNECT_PHONE, CONF_CONNECT, CONF_DISCONNECT, CONF_BEEP):
         if conf := config.get(key):
             b = await button.new_button(conf)
             await cg.register_parented(b, amp)
@@ -64,3 +70,5 @@ async def to_code(config):
             await cg.register_parented(b, amp)
             cg.add(b.set_delta(delta))
             cg.add(amp.set_gain_buttons(True))
+    if CONF_BEEP in config:
+        cg.add(amp.set_beep_button(True))

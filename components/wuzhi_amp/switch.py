@@ -1,4 +1,4 @@
-"""AUX priority, mute, auto-connect, beep and amp power as Home Assistant switches."""
+"""AUX priority, mute, auto-connect and amp power as Home Assistant switches."""
 
 import esphome.codegen as cg
 from esphome.components import switch
@@ -17,7 +17,6 @@ CONF_AMP_POWER = "amp_power"
 CONF_RELAY = "relay"
 
 AuxPrioritySwitch = wuzhi_amp_ns.class_("AuxPrioritySwitch", switch.Switch)
-BeepSwitch = wuzhi_amp_ns.class_("BeepSwitch", switch.Switch)
 MuteSwitch = wuzhi_amp_ns.class_("MuteSwitch", switch.Switch)
 AutoConnectSwitch = wuzhi_amp_ns.class_("AutoConnectSwitch", switch.Switch)
 AmpPowerSwitch = wuzhi_amp_ns.class_("AmpPowerSwitch", switch.Switch)
@@ -42,9 +41,8 @@ CONFIG_SCHEMA = cv.Schema(
             icon="mdi:bluetooth-connect",
             entity_category=ENTITY_CATEGORY_CONFIG,
         ),
-        # The amp's beep (prompt tones). State comes from the amp, nothing is restored.
-        cv.Optional(CONF_BEEP): switch.switch_schema(
-            BeepSwitch, icon="mdi:bell-ring", entity_category=ENTITY_CATEGORY_CONFIG
+        cv.Optional(CONF_BEEP): cv.invalid(
+            "beep is a button now: move it to 'button: - platform: wuzhi_amp'"
         ),
         # The amp's power, through another switch. Also serves as power_switch. Off moves the
         # amp to Bluetooth first, because it pops loudly if it loses power on AUX.
@@ -61,7 +59,6 @@ async def to_code(config):
         (CONF_AUX_PRIORITY, amp.set_aux_priority_switch),
         (CONF_MUTE, amp.set_mute_switch),
         (CONF_AUTO_CONNECT, amp.set_auto_connect_switch),
-        (CONF_BEEP, amp.set_beep_switch),
         (CONF_AMP_POWER, amp.set_power_switch),
     ):
         if conf := config.get(key):

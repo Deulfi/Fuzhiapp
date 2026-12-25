@@ -158,7 +158,7 @@ substitutions:
   power_button_inverted: "true"
 ```
 
-- Off is quiet: the amp pops loudly if it loses power on AUX, so the bridge switches it to Bluetooth first and cuts the power once the amp reports Bluetooth, or after 2 s if it doesn't.
+- Off is quiet: the amp pops loudly if it loses power on AUX, so the bridge switches it to Bluetooth first and cuts the power 0.5 s after the amp reports Bluetooth, or after 2.5 s if it doesn't report it.
 - That needs the connection to the amp. Without it (Auto-connect off, or another app holds the amp), the power goes off at once, and the amp pops if it was on AUX.
 - While the power is off, the bridge doesn't try to connect and stops BLE scanning, so it doesn't keep looking for an amp without power. On: it scans, connects (if Auto-connect is on) and switches back to the last [source](#source).
 - Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.
@@ -255,7 +255,7 @@ Off by default; the setting is kept across reboots of the board. Same rules as t
 ## Beep
 
 ```yaml
-switch:
+button:
   - platform: wuzhi_amp
     beep:
       name: Beep
@@ -266,7 +266,9 @@ number:
       name: Beep volume
 ```
 
-The amp's startup and connect/disconnect sounds, read once after connecting. The volume uses the 0-30 scale and is capped by `max_gain`. Switches can't be "unknown": Beep shows off until the amp has reported it, and Mute shows off after a disconnect.
+The beep is the amp's startup and connect/disconnect sound. The button plays it at the set volume and briefly interrupts the music; changing the volume plays it too. Volume 0 is off. If the beep was turned off in the vendor app or the web app, both turn it on again. The volume is read once after connecting, uses the 0-30 scale and is capped by `max_gain`.
+
+Beep used to be a switch. In an older config, move `beep:` from `switch:` to `button:`.
 
 ## Disconnect phone audio
 
@@ -302,7 +304,7 @@ text_sensor:
 - AUX cable: from the amp's state, updated by its push.
 - Bluetooth audio: the amp has no push for it, so it is re-read every 30 s and after each source change.
 - Amp connected: the bridge holds an authenticated link.
-- While not connected, gain, AUX cable, Bluetooth audio, beep volume, the EQ bands and the two selects show as unknown.
+- While not connected, gain, AUX cable, Bluetooth audio, beep volume, the EQ bands and the two selects show as unknown. Switches can't: Mute shows off.
 - Amp firmware: from the Wuzhi model query, "V002.10" on the ZK-502MT. Amp protocol: from GetTargetInfo, "2.1".
 
 ## Control page
