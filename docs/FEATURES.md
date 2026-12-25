@@ -23,9 +23,9 @@ Marks:
 | Reconnect after a rename restart | yes | n/a | Also applies the on-connect profile. Bridge has no rename |
 | Disconnect and stay disconnected | built | yes | Frees the single control connection for the other side or the vendor app. PWA: Settings, kept until Connect is pressed. Bridge: Disconnect button (turns Auto-connect off), kept across reboots |
 | Connect on demand / auto-connect setting | yes | yes | Bridge: Connect button and Auto-connect switch; with it off, Connect holds the link until it drops |
-| Show "not connected" instead of stale values | yes | yes | PWA hides the controls. Bridge: numbers, sensors, Source and EQ go unknown (Source and EQ: not yet tested on the amp), Mute and Beep show off |
+| Show "not connected" instead of stale values | yes | yes | PWA hides the controls. Bridge: numbers, sensors, Source and EQ go unknown (Source and EQ: not yet tested on the amp), Mute shows off |
 | Amp power relay and push button | n/a | yes | Bridge: GPIO4 relay, GPIO5 push button or touch module, disabled in Home Assistant by default. Relay off: no connecting, no BLE scanning. "Amp power after restart": last state, on or off |
-| Quiet power-off | n/a | built | The amp pops loudly if it loses power on AUX. Bridge: switches to Bluetooth first and cuts the power once the amp reports it. Needs the connection |
+| Quiet power-off | n/a | built | The amp pops loudly if it loses power on AUX. Bridge: switches to Bluetooth first and cuts the power 0.5 s after the amp reports it. Needs the connection |
 | Forget the amp | n/a | yes | PWA: the browser's site settings do this |
 | Tell when Bluetooth is off | yes | n/a | |
 
@@ -65,7 +65,7 @@ Marks:
 
 | Feature | PWA | Bridge | Notes |
 |---|---|---|---|
-| Beep on/off and volume | yes | yes | |
+| Beep volume, test beep | yes | yes | Bridge: a Beep button; volume 0 is off. The PWA also has on/off |
 | Rename | yes | no | The amp restarts afterwards |
 | Pairing code | logger only | wanted | The amp restarts afterwards. Bridge idea: keep phones from pairing while it holds AUX; a button opens pairing |
 | Firmware and protocol version | logger only | yes | |

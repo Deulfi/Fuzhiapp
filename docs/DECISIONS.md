@@ -104,10 +104,11 @@ A rename restarts the amp. The app shows "Amp restarting…", reconnects by itse
 - Bridge power relay: "Amp power after restart" select (last state, on, off); the power button also supports touch modules (pin high while touched).
 - First bridge firmware release: esphome-v0.1.0. `main` and `esphome-bridge` stay separate branches, never merged.
 
-## 2026-12-25 — Bridge: quiet power-off, last source
-- The amp pops loudly if it loses power on AUX, not on Bluetooth (found by ear). "Amp power" now switches to Bluetooth first and opens the relay as soon as the amp reports Bluetooth. No fixed delay; not yet tested by ear.
+## 2026-12-25 — Bridge: quiet power-off, last source, Beep button
+- The amp pops loudly if it loses power on AUX, not on Bluetooth (found by ear). "Amp power" now switches to Bluetooth first and opens the relay 0.5 s after the amp reports Bluetooth. With the power cut at that first report it still popped, 0.5 s later it was quiet (each heard once, with a PC connected over Bluetooth audio).
 - That runs on every power-off, with or without a cable. Only if the amp is on Bluetooth already is nothing sent: the command would just drop the phone's audio.
-- A power-off never hangs: without a connection the relay opens at once, and if the amp doesn't report Bluetooth, after 2 s.
+- A power-off never hangs: without a connection the relay opens at once, and if the amp doesn't report Bluetooth, after 2.5 s.
 - The bridge stores the last source and goes back to it after a power-on. The Bluetooth that the amp starts on and the switch before a power-off don't count. Only within 2 minutes of the power-on: a later Connect must not change what the amp plays.
 - AUX priority wins over the last source. They only disagree if Bluetooth was used last; if the last source won there, AUX priority would never act on a power-on.
 - Source and EQ go "unknown" instead of offering "Idle" and "Not connected", which could be picked but did nothing.
+- Beep is a button, not a switch: it is there to hear the set volume. It always sends "on", so volume 0 is the way to turn the beep off.
