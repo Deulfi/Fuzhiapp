@@ -103,3 +103,11 @@ A rename restarts the amp. The app shows "Amp restarting…", reconnects by itse
 - On the bridge, picking Bluetooth pauses AUX priority across reconnects; unplugging the cable, picking AUX, toggling AUX priority or switching the amp power off resumes it.
 - Bridge power relay: "Amp power after restart" select (last state, on, off); the power button also supports touch modules (pin high while touched).
 - First bridge firmware release: esphome-v0.1.0. `main` and `esphome-bridge` stay separate branches, never merged.
+
+## 2026-12-25 — Bridge: quiet power-off, last source
+- The amp pops loudly if it loses power on AUX, not on Bluetooth (found by ear). "Amp power" now switches to Bluetooth first and opens the relay as soon as the amp reports Bluetooth. No fixed delay; not yet tested by ear.
+- That runs on every power-off, with or without a cable. Only if the amp is on Bluetooth already is nothing sent: the command would just drop the phone's audio.
+- A power-off never hangs: without a connection the relay opens at once, and if the amp doesn't report Bluetooth, after 2 s.
+- The bridge stores the last source and goes back to it after a power-on. The Bluetooth that the amp starts on and the switch before a power-off don't count. Only within 2 minutes of the power-on: a later Connect must not change what the amp plays.
+- AUX priority wins over the last source. They only disagree if Bluetooth was used last; if the last source won there, AUX priority would never act on a power-on.
+- Source and EQ go "unknown" instead of offering "Idle" and "Not connected", which could be picked but did nothing.
