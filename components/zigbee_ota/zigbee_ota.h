@@ -22,6 +22,7 @@ class ZigbeeOta : public ota::OTAComponent {
   void dump_config() override;
 
   // In the Zigbee task.
+  bool is_repeated(const ezb_zcl_raw_frame_t &answer) const;
   ezb_zcl_status_t on_progress(const ezb_zcl_ota_upgrade_client_progress_message_t &message);
 
  protected:

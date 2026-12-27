@@ -26,7 +26,7 @@ To pair again, hold the board's BOOT button for 5 to 30 seconds and let go.
 
 ## Updates
 
-Updates come through Zigbee2MQTT. With its default settings, one takes about 100 minutes. The amp keeps playing the whole time. At the end the board restarts, and the bridge is disconnected from the amp for about 10 seconds. If a new version doesn't start, the board goes back to the old one; only then can the amp lose power for a moment.
+Updates come through Zigbee2MQTT. With its default settings, one takes about 100 minutes; with poor Zigbee reception it can take several hours. The amp keeps playing the whole time. At the end the board restarts, and the bridge is disconnected from the amp for about 10 seconds. If a new version doesn't start, the board goes back to the old one; only then can the amp lose power for a moment.
 
 **By hand:** in Zigbee2MQTT, open the device and its About tab. Under "Firmware version", choose the source "Custom firmware", enter this address and press "Update device firmware":
 
@@ -48,7 +48,7 @@ https://github.com/Deulfi/Fuzhiapp/releases/latest/download/zigbee-updates.json
 python tools/zigbee_update_file.py firmware.ota.bin wuzhi-amp-c6-zigbee.ota
 ```
 
-A board that can't do this yet (before 0.2.1) needs USB once more.
+A board with a version before 0.2.2 needs USB once more.
 
 **If the converter has changed,** replace it too and restart Zigbee2MQTT. On the device's page, press Interview, wait until it is done, then press Reconfigure: otherwise new entities are missing or stay unknown. If Reconfigure fails with `TABLE_FULL`, entries of older versions fill the board's memory for this: pair it again. The first time you add the converter, the entity IDs in Home Assistant change: check your dashboards and automations.
 

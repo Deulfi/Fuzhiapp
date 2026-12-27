@@ -23,18 +23,24 @@ class UpdateFile {
     this->received_ += len;
     return true;
   }
+  // Is this answer from the server the next block? An answer without a block also counts.
+  bool expects(const uint8_t *answer, size_t len) const {
+    return len < 13 || answer[0] != 0 || read_le32_(answer + 9) == this->received_;
+  }
   bool complete() const { return this->received_ == this->size_ && this->size_ > HEAD_SIZE; }
 
  protected:
   static constexpr size_t HEADER_SIZE = 56;
   static constexpr size_t HEAD_SIZE = HEADER_SIZE + 6;  // the element starts with its type and length
 
+  static uint32_t read_le32_(const uint8_t *p) {
+    return p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>(p[3]) << 24;
+  }
   bool head_ok_() const {
     static const uint8_t MAGIC[] = {0x1E, 0xF1, 0xEE, 0x0B};
     const uint8_t *h = this->head_, *element = h + HEADER_SIZE;
-    const uint32_t length = element[2] | element[3] << 8 | element[4] << 16 | static_cast<uint32_t>(element[5]) << 24;
     return memcmp(h, MAGIC, sizeof(MAGIC)) == 0 && (h[6] | h[7] << 8) == HEADER_SIZE &&
-           (element[0] | element[1] << 8) == 0 && length == this->size_ - HEAD_SIZE;
+           (element[0] | element[1] << 8) == 0 && read_le32_(element + 2) == this->size_ - HEAD_SIZE;
   }
 
   uint32_t size_;

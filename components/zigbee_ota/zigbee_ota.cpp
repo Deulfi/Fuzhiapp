@@ -42,6 +42,15 @@ static void on_action(ezb_zcl_core_action_callback_id_t id, void *message) {
   }
 }
 
+// The library (2.0.5) repeats a request if its confirmation got lost, and then the same block comes
+// twice. It takes every block for the one it waits for and would leave out the next one: it must not
+// see the second.
+static bool on_frame(const ezb_zcl_raw_frame_t *frame) {
+  const ezb_zcl_cmd_hdr_t &header = *frame->header;
+  return header.cluster_id == EZB_ZCL_CLUSTER_ID_OTA_UPGRADE && (header.fc & 3) == 1 &&  // no general command
+         header.cmd_id == EZB_ZCL_CMD_OTA_UPGRADE_IMAGE_BLOCK_RESPONSE_ID && component->is_repeated(*frame);
+}
+
 ZigbeeOta::ZigbeeOta() { component = this; }
 
 void ZigbeeOta::setup() {
@@ -71,6 +80,12 @@ void ZigbeeOta::ask_() {
   query.payload.file_version = FILE_ID.version;
   ezb_zcl_ota_upgrade_query_next_image_cmd_req(&query);
   esp_zigbee_lock_release();
+}
+
+bool ZigbeeOta::is_repeated(const ezb_zcl_raw_frame_t &answer) const {
+  if (this->backend_ == nullptr || this->file_.expects(answer.payload, answer.payload_length)) return false;
+  ESP_LOGD(TAG, "Ignoring a repeated block");
+  return true;
 }
 
 ezb_zcl_status_t ZigbeeOta::on_progress(const ezb_zcl_ota_upgrade_client_progress_message_t &message) {
@@ -195,6 +210,7 @@ ezb_err_t __wrap_ezb_af_device_desc_register(ezb_af_device_desc_t device) {
 void __wrap_ezb_zcl_core_action_handler_register(ezb_zcl_core_action_callback_t handler) {
   esphome_handler = handler;
   __real_ezb_zcl_core_action_handler_register(on_action);
+  ezb_zcl_raw_command_handler_register(on_frame);
 }
 }
 

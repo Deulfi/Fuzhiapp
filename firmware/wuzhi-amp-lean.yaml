@@ -23,7 +23,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: deulfi.wuzhi-amp-bridge
-    version: "0.2.1"
+    version: "0.2.2"
 
 esp32:
   board: esp32-c3-devkitm-1

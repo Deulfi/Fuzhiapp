@@ -22,7 +22,7 @@ esphome:
   project:
     name: deulfi.wuzhi-amp-c6-zigbee
     # Raise this for every update: Zigbee2MQTT only installs a higher version.
-    version: "0.2.1"
+    version: "0.2.2"
   on_boot:
     # Set the amp power as "Amp power after restart" says. If only the board has restarted, for
     # example after an update, it stays as it was.
