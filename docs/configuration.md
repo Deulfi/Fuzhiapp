@@ -86,7 +86,7 @@ number:
 - `max_gain` (0-40, default 40) is the cap. The bridge never sends a higher value; higher requests are lowered to the cap.
 - Changes go in steps of 1, 120 ms apart, each confirmed by the amp. Home Assistant sees only the final value.
 - If another app set the gain above the cap, the first write goes straight down to the cap.
-- Unknown until the amp has reported its gain, and after a disconnect. Changes while unknown are ignored.
+- Unknown until the amp has reported its gain. Changes while the amp isn't connected are ignored.
 
 ```yaml
 button:
@@ -131,8 +131,8 @@ switch:
 
 - Auto-connect on (the default): the bridge connects by itself, after a drop and after a reboot. Kept across reboots of the board.
 - Disconnect: disconnects and turns Auto-connect off, so the web app or the vendor app can use the amp's single control connection. It stays that way across reboots until you press Connect or turn Auto-connect on.
-- Connect: connects now. With Auto-connect off, the bridge stays connected until the link drops and then waits for the next press.
-- While the amp power relay (below) is off, Connect does nothing.
+- While disconnected, the bridge can't control the amp: source, gain, EQ and AUX priority do nothing, their values are unknown, and the power goes off without standby. Amp connected shows it.
+- Connect: turns Auto-connect back on. The bridge connects now, or at the next power-on if the amp power relay (below) is off.
 
 ## Amp power relay and button
 
@@ -158,9 +158,10 @@ substitutions:
   power_button_inverted: "true"
 ```
 
-- Off is quiet: the amp pops loudly if it loses power on AUX, so the bridge switches it to Bluetooth first and cuts the power 0.5 s after the amp reports Bluetooth, or after 2.5 s if it doesn't report it.
-- That needs the connection to the amp. Without it (Auto-connect off, or another app holds the amp), the power goes off at once, and the amp pops if it was on AUX.
-- While the power is off, the bridge doesn't try to connect and stops BLE scanning, so it doesn't keep looking for an amp without power. On: it scans, connects (if Auto-connect is on) and switches back to the last [source](#source).
+- Off sends the amp to standby first and cuts the power about 0.7 s later, because the amp pops loudly if it loses power while it is running. If the amp doesn't answer, the power goes off after 2 s.
+- The power then stays off for at least 5 s. After a shorter break the amp wakes up only halfway: it connects, but ignores the source. If you turn it on sooner, Amp power shows on and the amp starts a few seconds later.
+- Standby needs the connection to the amp. Without it (Auto-connect off, or another app holds the amp), the power goes off at once and the amp pops.
+- While the power is off, the bridge doesn't try to connect and stops BLE scanning, so it doesn't keep looking for an amp without power. On: it scans and connects, if Auto-connect is on.
 - Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.
 - Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
 - The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
@@ -182,7 +183,7 @@ switch:
       relay: amp_power_relay
 ```
 
-In automations, switch `amp_power`, not the relay. Older configs name the relay as `power_switch` under `wuzhi_amp:` instead. That still works, but the power-off isn't quiet.
+In automations, switch `amp_power`, not the relay. Older configs name the relay as `power_switch` under `wuzhi_amp:` instead. That still works, but the power goes off without standby.
 
 ### MOSFET instead of a relay
 
@@ -194,7 +195,7 @@ No config change is needed: the pin stays high for as long as Amp power is on. K
 - Size it for the amp's supply voltage and at least its adapter's current, with headroom for the inrush into the amp's capacitors.
 - Put a 10 kOhm resistor from the control pin to GND, so the amp stays off while the board boots.
 - The board itself must be powered from before the switch.
-- The pin drops while the board restarts, also after an update, so the amp loses power for a moment. A relay does the same. On AUX that pops: turn Amp power off first.
+- The pin drops while the board restarts, also after an update, so the amp loses power for a moment. A relay does the same. That pops: turn Amp power off first.
 
 ## Source
 
@@ -205,12 +206,13 @@ select:
       name: Source
 ```
 
-- Bluetooth or AUX. Unknown while the bridge isn't connected to the amp, and while the amp has no source (idle). The Amp connected sensor tells the two apart.
+- Bluetooth or AUX. Unknown while the amp has no source (idle).
 - Follows the amp live (source push, SysInfo push).
 - Bluetooth while already on Bluetooth sends nothing: the switch would drop the phone's audio link.
 - AUX without a cable sends nothing; the amp would ignore it.
+- The source you pick shows at once. If the amp doesn't switch within 2.5 s, the old one comes back.
 - Picking Bluetooth pauses AUX priority, picking AUX resumes it (see AUX priority).
-- The amp always starts on Bluetooth. If [Amp power](#amp-power-relay-and-button) switches it, the bridge goes back to the last source after a power-on. The switch to Bluetooth before a power-off doesn't count as the last source. AUX needs a cable in, and a connection within 2 minutes of the power-on. If AUX priority is on, it decides instead.
+- The amp always starts on Bluetooth. To have it on AUX after every power-on, turn on [AUX priority](#aux-priority).
 
 ## EQ
 
@@ -246,7 +248,6 @@ switch:
 Off by default; the setting is kept across reboots of the board. Same rules as the web app, except that it also acts on connect:
 
 - Switches to AUX when the bridge connects and finds the amp on Bluetooth or idle with a cable in (an amp that just got power starts on Bluetooth). The web app doesn't do this.
-- It wins over the last source: with a cable in, the amp goes to AUX after every power-on, even if you last used Bluetooth.
 - Then reacts to changes the amp reports: AUX cable plugged in, or the amp moving to Bluetooth or idle. Turning AUX priority on switches nothing by itself.
 - Switches to AUX only while a cable is in. Never disconnects the phone.
 - At most one switch every 2 s and 6 per minute, then a pause of a minute. Each switch is checked again 2.5 s later, because a phone often pulls the amp back.
@@ -302,10 +303,9 @@ text_sensor:
 ```
 
 - AUX cable: from the amp's state, updated by its push.
-- Bluetooth audio: the amp has no push for it, so it is re-read every 30 s and after each source change.
+- Bluetooth audio: the amp has no push for it, so it is re-read every 30 s and after each source change. After a switch to Bluetooth it is on too early: the amp already reports a device while it is still looking for the last one, which took up to 6 s and once over 30 s.
 - Amp connected: the bridge holds an authenticated link.
-- While not connected, gain, AUX cable, Bluetooth audio, beep volume, the EQ bands and the two selects show as unknown. Switches can't: Mute shows off.
-- Amp firmware: from the Wuzhi model query, "V002.10" on the ZK-502MT. Amp protocol: from GetTargetInfo, "2.1".
+- Without a connection, the last values stay on display while the amp is off and for 30 s after a power-on or a lost connection. Then they turn unknown, after Disconnect at once. A change you make meanwhile is taken back. Two exceptions: Mute goes off, and Bluetooth audio goes off when Amp power is turned off. After a restart of the bridge, the values are unknown until the amp has connected.
 
 ## Control page
 

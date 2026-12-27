@@ -221,6 +221,7 @@ Bytes function_payload(uint8_t fn);
 namespace wuzhi_cmd {
 constexpr uint8_t MODEL_QUERY = 0x01;  // AA 01 01 55 -> AA len 01 "002" "010" "2203" + 6 bytes
 constexpr uint8_t BEEP_SET = 0x02;     // AA 03 02 on vol 55; the amp pushes AA 02 02 80 55
+constexpr uint8_t STANDBY = 0x04;      // AA 01 04 55; the amp pushes AA 02 04 80 55. Only a power cut ends it.
 constexpr uint8_t BEEP_READ = 0x12;    // AA 01 12 55 -> AA 03 12 on vol 55
 constexpr uint8_t SOURCE_PUSH = 0x21;
 }  // namespace wuzhi_cmd

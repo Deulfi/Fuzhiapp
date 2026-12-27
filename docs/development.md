@@ -13,6 +13,8 @@
 | `wuzhi-amp.yaml` | Example config for any chip, using the local component. |
 | `packages/power-relay.yaml` | Amp power relay and button (optional hardware), included by the configs. |
 | `wuzhi-amp-c6-zigbee.yaml` | ESP32-C6 Zigbee config, not part of releases. |
+| `zigbee2mqtt/wuzhi-amp.mjs` | Zigbee2MQTT converter for that config: real buttons and selects, as on the Wi-Fi bridge. |
+| `tests/test_converter.mjs` | Checks the converter against the Zigbee config. |
 | `secrets.example.yaml` | Template for `secrets.yaml`. |
 | `.github/workflows/esphome-firmware.yml` | Runs the tests, builds the firmware files and releases. |
 
@@ -22,7 +24,7 @@ The protocol core is a port of the web app's `src/protocol/` on `main`. Where th
 
 - Clean-room: implement only from the docs on `main` and tests on your own amp. No vendor code or assets.
 - Never build a gain or beep value above the cap; keep that check in the protocol core.
-- On connect, send only the reads that an entity or option needs. The only write on connect is a switch to AUX, for AUX priority (if the user turned it on) or for the last source after a power-on.
+- On connect, send only the reads that an entity or option needs. The only write on connect is a switch to AUX, for AUX priority (if the user turned it on).
 - Don't guess protocol details. Unknown behaviour goes into `OPEN_QUESTIONS.md` on `main` and gets tested first.
 - No OTA or firmware features for the amp.
 - The amp's Bluetooth address and ID string are not logged unless `log_private` is on.
@@ -37,9 +39,9 @@ For something the amp can do, the beep volume is a complete example: search for 
 2. **State** (`wuzhi_amp.h`): the value, unknown until the amp reports it; the entity pointer and its setter; an entity class that calls one method.
 3. **Read** (`wuzhi_amp.cpp`): store and publish the value where its reply or push is handled. Add the entity to the matching `needs_...()` function, or nothing asks the amp for the value on connect.
 4. **Write**: one method. If the amp isn't connected or the value isn't known yet, it sends nothing and publishes the old value again.
-5. **Disconnect**: set the value back to unknown in `reset_link_()` and publish it there, or the old value stays on display.
+5. **Disconnect**: set the value back to unknown in `reset_link_()` and publish it there. The entity keeps the last value for a while: use `publish_number()`, and add it to `publish_values_()` and `forget_values_()`.
 6. **Platform file** (`number.py`, `switch.py`, ...): the key, the schema and the setter call.
-7. **Configs**: `wuzhi-amp.yaml` and `firmware/wuzhi-amp-lean.yaml` (the web variant includes it). If Zigbee has that kind of entity, also `wuzhi-amp-c6-zigbee.yaml`, with a new endpoint number.
+7. **Configs**: `wuzhi-amp.yaml` and `firmware/wuzhi-amp-lean.yaml` (the web variant includes it). Also `wuzhi-amp-c6-zigbee.yaml`, with a new endpoint number, and `zigbee2mqtt/wuzhi-amp.mjs`, with a raised `version`. For a button or select, copy how Beep or EQ does it.
 8. **Docs**: `configuration.md`, and the table in `how-it-works.md` of what is sent and when.
 
 ## Adding a chip
@@ -66,6 +68,18 @@ g++ -std=c++17 -Wall -Wextra -I../components/wuzhi_amp test_protocol.cpp ../comp
 
 They check the E1 vectors and frame examples from `PROTOCOL.md`, frame reassembly, the parsers and redaction, the handshake against a simulated amp, the gain steps, and the caps on gain, beep and EQ.
 
+The Zigbee2MQTT converter has its own test (Node 22 or newer), from the main folder:
+
+```sh
+npm install --no-save --prefix . zigbee-herdsman-converters
+```
+
+```sh
+node tests/test_converter.mjs
+```
+
+It checks that the converter and `wuzhi-amp-c6-zigbee.yaml` have the same names on the same endpoints, and that every value gets to the board and back.
+
 ## Building
 
 - Own build with the local component: `esphome run wuzhi-amp.yaml` (see [install-command-line.md](install-command-line.md)).
@@ -76,7 +90,7 @@ They check the E1 vectors and frame examples from `PROTOCOL.md`, frame reassembl
 
 `.github/workflows/esphome-firmware.yml` runs on every push to `esphome-bridge` and on pull requests. It builds the component from the checked-out code, so a fork or pull request tests its own changes.
 
-- `test` runs the host tests.
+- `test` runs the host tests and the converter test.
 - `build` builds both public variants for the ESP32-C3 with `esphome/build-action` and keeps the `.bin` files as run artifacts.
 - `compile` builds `wuzhi-amp.yaml` for the original ESP32, the ESP32-S3 and the ESP32-C6, and the Zigbee config, only to see that they still compile.
 

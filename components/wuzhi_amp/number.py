@@ -1,4 +1,4 @@
-"""Gain, beep volume and EQ bands as Home Assistant number entities."""
+"""Gain, beep volume and EQ bands as Home Assistant number entities. Source and EQ preset for Zigbee."""
 
 import esphome.codegen as cg
 from esphome.components import number
@@ -6,12 +6,15 @@ import esphome.config_validation as cv
 from esphome.const import ENTITY_CATEGORY_CONFIG, UNIT_DECIBEL
 
 from . import CONF_WUZHI_AMP_ID, WuzhiAmp, wuzhi_amp_ns
+from .select import EQ_OPTIONS, SOURCE_OPTIONS
 
 DEPENDENCIES = ["wuzhi_amp"]
 
 CONF_GAIN = "gain"
 CONF_MAX_GAIN = "max_gain"
 CONF_BEEP_VOLUME = "beep_volume"
+CONF_SOURCE = "source"
+CONF_EQ = "eq"
 # EQ bands as the PWA labels them (src/app/main.ts BANDS)
 EQ_BANDS = ["31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
 EQ_BAND_KEYS = [f"eq_{b}" for b in EQ_BANDS]
@@ -20,6 +23,8 @@ BEEP_VOLUME_MAX = 30
 
 GainNumber = wuzhi_amp_ns.class_("GainNumber", number.Number)
 BeepVolumeNumber = wuzhi_amp_ns.class_("BeepVolumeNumber", number.Number)
+SourceNumber = wuzhi_amp_ns.class_("SourceNumber", number.Number)
+EqNumber = wuzhi_amp_ns.class_("EqNumber", number.Number)
 EqBandNumber = wuzhi_amp_ns.class_("EqBandNumber", number.Number)
 
 CONFIG_SCHEMA = cv.Schema(
@@ -37,6 +42,9 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_BEEP_VOLUME): number.number_schema(
             BeepVolumeNumber, icon="mdi:volume-low", entity_category=ENTITY_CATEGORY_CONFIG
         ),
+        # For Zigbee, where ESPHome has no selects: the option's position in select.py.
+        cv.Optional(CONF_SOURCE): number.number_schema(SourceNumber, icon="mdi:import"),
+        cv.Optional(CONF_EQ): number.number_schema(EqNumber, icon="mdi:equalizer"),
         # User EQ band gains in dB (-12..+12). Changing one switches to the User EQ.
         # In the Configuration section by default, so the device page's Controls stay
         # short; override with entity_category per band.
@@ -69,6 +77,18 @@ async def to_code(config):
         n = await number.new_number(conf, min_value=0, max_value=cap, step=1)
         await cg.register_parented(n, amp)
         cg.add(amp.set_beep_volume_number(n))
+    if conf := config.get(CONF_SOURCE):
+        n = await number.new_number(
+            conf, min_value=0, max_value=len(SOURCE_OPTIONS) - 1, step=1
+        )
+        await cg.register_parented(n, amp)
+        cg.add(amp.set_source_number(n))
+    if conf := config.get(CONF_EQ):
+        n = await number.new_number(
+            conf, min_value=0, max_value=len(EQ_OPTIONS) - 1, step=1
+        )
+        await cg.register_parented(n, amp)
+        cg.add(amp.set_eq_number(n))
     for band, key in enumerate(EQ_BAND_KEYS):
         if conf := config.get(key):
             n = await number.new_number(

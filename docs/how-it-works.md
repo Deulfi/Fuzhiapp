@@ -33,13 +33,13 @@ The component has two layers:
 
 ## What is sent, and when
 
-The bridge changes a setting only when you do, with three exceptions: the EQ retry, AUX priority if you turned it on, and the source when Amp power switches the amp off and on.
+The bridge changes a setting only when you do, with two exceptions: the EQ retry, and AUX priority if you turned it on.
 
 | When | What | Read/write |
 |---|---|---|
 | connect | auth | - |
 | connect, if `query_target_info` is on (default), or the Bluetooth audio or protocol sensor is configured | GetTargetInfo | read |
-| connect, if gain, gain buttons, mute, source, EQ, AUX cable, AUX priority or the amp's power configured | GetSysInfo | read |
+| connect, if gain, gain buttons, mute, source, EQ, AUX cable or AUX priority configured | GetSysInfo | read |
 | connect, if beep configured | beep query | read |
 | connect, if firmware sensor configured | model query | read |
 | every 30 s, and after a source change, if Bluetooth audio sensor configured | GetTargetInfo | read |
@@ -52,8 +52,7 @@ The bridge changes a setting only when you do, with three exceptions: the EQ ret
 | you press Beep or change its volume | Wuzhi `0x02` | write |
 | you press Disconnect phone audio | (Function BT,) opcode `0x06` | write |
 | AUX priority on, a cable in, and the amp on Bluetooth or idle on connect or after leaving AUX | Function AUX | write |
-| you turn Amp power off, and the amp isn't on Bluetooth | Function BT; the relay opens 0.5 s after the amp reports Bluetooth, at the latest after 2.5 s | write |
-| connect within 2 minutes of a power-on, AUX was the last source, and a cable is in | Function AUX | write |
+| you turn Amp power off | Wuzhi `0x04` (standby); the relay opens 0.6 s after the amp's answer, without an answer after 2 s | write |
 
 ## Safety rules
 
@@ -61,7 +60,7 @@ From the project's rules (DECISIONS.md on `main`):
 
 - **Gain cap.** No gain above `max_gain` (default 40) is ever built: the protocol layer returns an empty payload for anything above the cap, and empty payloads are never sent. Beep volume has the same cap.
 - **Gradual gain.** Steps of 1, 120 ms apart, each waiting for the amp's reply. Unmute skips the pause, not the steps. Never a jump upward. Mute, and a gain found above the cap, go down in one write.
-- **Almost nothing on connect.** Only reads, and at most a switch to AUX: for AUX priority if you turned it on, or because AUX was the last source before a power-on. No stored gain or EQ is written at boot or when Home Assistant reconnects.
+- **Almost nothing on connect.** Only reads, and a switch to AUX if you turned AUX priority on. No stored gain or EQ is written at boot or when Home Assistant reconnects.
 - **No firmware features.** No OTA or update commands for the amp exist in the code.
 
 ## Being gentle with the amp
@@ -75,8 +74,11 @@ Repeated auth challenges and quick reconnects can leave the amp's control channe
 ## The amp's quirks
 
 - One control connection at a time.
-- EQ is locked to Normal after power-on until Bluetooth audio has played once. EQ and source are not saved across power cycles; there is no command to save them. The bridge remembers the source itself.
-- It pops loudly if it loses power on AUX, but not on Bluetooth.
+- EQ is locked to Normal after power-on until Bluetooth audio has played once. EQ and source are not saved across power cycles; there is no command to save them.
+- It pops loudly if it loses power while it is running. That is why the bridge sends it to standby before a power-off.
+- Standby (`AA 01 04 55`): the amp answers within 30 ms, reports idle and goes silent. Only a power cut ends it. After 1 s without power it wakes up only halfway and ignores source commands; after 2 s it starts normally.
+- With a phone or computer connected, it plays its connection sound at every switch to Bluetooth, and when that device connects after a power-on. Beep volume sets how loud.
+- Opcode `0x06` only works on Bluetooth. About 1.3 s later the amp moves to AUX by itself if a cable is in.
 - Switching to Bluetooth while on Bluetooth drops the phone's audio.
 - The AUX switch is ignored without a cable.
 - The source push comes 2-4 times per change.

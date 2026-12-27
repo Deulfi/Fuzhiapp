@@ -67,6 +67,9 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void set_gain_number(number::Number *n) { this->gain_number_ = n; }
   void set_beep_volume_number(number::Number *n) { this->beep_volume_number_ = n; }
   void set_eq_band_number(int band, number::Number *n) { this->eq_band_numbers_[band] = n; }
+  // Source and EQ for Zigbee, where ESPHome has no selects: the option's position in the select.
+  void set_source_number(number::Number *n) { this->source_number_ = n; }
+  void set_eq_number(number::Number *n) { this->eq_number_ = n; }
 #endif
 #ifdef USE_SELECT
   void set_source_select(select::Select *s) { this->source_select_ = s; }
@@ -109,14 +112,13 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void play_beep() { this->request_beep(this->beep_volume_); }
   // Drops the phone's or computer's Bluetooth audio link.
   void disconnect_phone();
-  // "Auto-connect" (switch, kept across reboots): reconnect by itself after a drop or a reboot.
-  // "Connect" (button): connect now, even with auto-connect off (then only until the link
-  // drops). "Disconnect" (button): disconnect and turn auto-connect off, freeing the amp's
-  // single control connection for the PWA or vendor app.
+  // "Auto-connect" (switch, kept across reboots): connect by itself, also after a drop or a reboot.
+  // "Disconnect" (button): disconnect and turn auto-connect off, freeing the amp's single control
+  // connection for the PWA or vendor app. "Connect" (button): turn auto-connect back on.
   void set_auto_connect_enabled(bool on);
   void connect_now();
   void disconnect_now();
-  // On: relay on. Off: to Bluetooth first, then relay off; the amp pops loudly if it loses power on AUX.
+  // Off: amp to standby, then relay off. On: relay on, but not right after an off (MIN_OFF_MS).
   void request_amp_power(bool on);
   // The amp got or lost its power.
   void set_amp_power(bool on);
@@ -148,11 +150,15 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void on_wuzhi_push_(uint8_t cmd, const wuzhi_proto::Bytes &data);
   bool has_address_() const { return this->configured_address_ != 0 || this->adopted_address_ != 0; }
   // Tells ble_client whether to connect by itself: an amp is known, it has power, no back-off is
-  // running, and auto-connect is on or a Connect press still wanted.
+  // running, and auto-connect is on.
   void update_auto_connect_();
   void set_scanning_(bool on);
-  void power_off_step_();
-  bool restoring_() const;
+  void power_step_();
+  void cut_power_();
+  void publish_power_();
+  // Starts the wait for the amp's values, with the last ones on display.
+  void expect_values_();
+  void forget_values_();
 
   bool write_(const wuzhi_proto::Bytes &bytes);
   // Sends a command that expects a reply. handler gets the reply, or nullptr on timeout.
@@ -180,6 +186,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void drop_phone_step_();
   void end_drop_();
 
+  void publish_values_();
   void publish_gain_();
   void publish_mute_();
   void publish_source_();
@@ -192,6 +199,8 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   number::Number *gain_number_{nullptr};
   number::Number *beep_volume_number_{nullptr};
   number::Number *eq_band_numbers_[10]{};
+  number::Number *source_number_{nullptr};
+  number::Number *eq_number_{nullptr};
 #endif
 #ifdef USE_SELECT
   select::Select *source_select_{nullptr};
@@ -240,14 +249,14 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
 
   // when to connect
   bool auto_connect_{true};
-  bool session_wanted_{false};  // Connect pressed, or a link is up; cleared when it drops without auto-connect
   bool powered_{true};
   uint32_t backoff_ms_{0};
   uint32_t reconnect_at_{0};
 
   // amp power
-  uint32_t power_off_deadline_{0};  // set while waiting for the amp to go to Bluetooth
-  uint32_t source_since_{0};        // millis() of the last source change
+  bool power_on_waiting_{false};  // turned on during one of these two
+  uint32_t power_off_at_{0};  // the amp is going to standby: the relay opens then
+  uint32_t rest_until_{0};    // the relay has just opened and stays open until then
 
   // auto-find
   std::string name_prefix_{"wuzhi"};
@@ -269,13 +278,16 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   int aux_cable_{-1};  // -1 unknown
   int bt_audio_{-1};
   bool source_in_flight_{false};
+  // A switch the bridge has sent. It counts as done until the amp reports it or the time is up.
+  wuzhi_proto::Source source_wanted_{wuzhi_proto::Source::UNKNOWN};
+  uint32_t source_wanted_until_{0};
   bool target_info_seen_{false};
   uint32_t next_target_poll_at_{0};
 
-  // last source (stored), restored after a power-on: the amp itself always starts on Bluetooth
-  bool last_aux_{false};
-  ESPPreferenceObject last_aux_pref_;
-  uint32_t restore_until_{0};
+  // what Source and EQ show (position of the option, -1 = unknown), and when the last values are too old
+  int shown_source_{-1};
+  int shown_eq_{-1};
+  uint32_t values_expire_at_{0};
 
   // EQ (attr 4)
   int eq_mode_{-1};
@@ -315,6 +327,16 @@ class GainNumber : public number::Number, public Parented<WuzhiAmp> {
 class BeepVolumeNumber : public number::Number, public Parented<WuzhiAmp> {
  protected:
   void control(float value) override { this->parent_->request_beep(static_cast<int>(std::lround(value))); }
+};
+
+class SourceNumber : public number::Number, public Parented<WuzhiAmp> {
+ protected:
+  void control(float value) override { this->parent_->request_source(static_cast<size_t>(value)); }
+};
+
+class EqNumber : public number::Number, public Parented<WuzhiAmp> {
+ protected:
+  void control(float value) override { this->parent_->request_eq(static_cast<size_t>(value)); }
 };
 
 class EqBandNumber : public number::Number, public Parented<WuzhiAmp> {

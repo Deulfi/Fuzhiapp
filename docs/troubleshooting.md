@@ -34,6 +34,7 @@ Logs: in the Device Builder, the device's Logs button; on the command line, `esp
 
 | Symptom | Why / what to try |
 |---|---|
+| Source, gain and AUX priority do nothing | The bridge isn't connected to the amp: check Amp connected. Disconnect turns Auto-connect off, also for later power-ons; press Connect or turn Auto-connect on. |
 | Gain stays unknown | The amp hasn't reported it yet: check Amp connected. |
 | Gain above 30 does nothing | The ZK-502MT ignores 31-40. |
 | EQ jumps back to Normal | The amp's power-on lock: it accepts EQ only after Bluetooth audio has played. The bridge sends your EQ again when Bluetooth audio connects or the source changes. |
@@ -41,5 +42,6 @@ Logs: in the Device Builder, the device's Logs button; on the command line, `esp
 | AUX not selected | No cable plugged in; the log says `No AUX cable plugged in; not switching` (ESPHome log, not the Home Assistant logbook). |
 | AUX priority does nothing | It acts on connect and on changes, not on its own switching on. Check that a cable is in. "Paused" in the log means Bluetooth was picked in the source select; pick AUX or unplug the cable to resume. |
 | AUX priority gives up | The phone keeps pulling the amp to Bluetooth. After a minute it tries again. Disconnect phone audio helps. |
-| Amp starts on AUX though Bluetooth was used last | AUX priority is on, and it wins over the last source. |
-| Loud pop when the amp loses power | It was on AUX. Turn it off with Amp power while Amp connected is on: the bridge then switches to Bluetooth first. Pulling the plug, or a restart or update of the board, cuts the power without that. |
+| Amp starts on AUX though Bluetooth was used last | AUX priority is on. |
+| Amp starts a few seconds after you turn it on | After a power-off, the power stays off for 5 s: see [Amp power](configuration.md#amp-power-relay-and-button). |
+| Loud pop when the amp loses power | It was running. Turn it off with Amp power while Amp connected is on: the bridge then sends it to standby first. Pulling the plug, or a restart or update of the board, cuts the power without that. |

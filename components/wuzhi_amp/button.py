@@ -39,7 +39,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_DISCONNECT_PHONE): button.button_schema(
             DisconnectPhoneButton, icon="mdi:bluetooth-off"
         ),
-        # Connect now. With auto-connect off, only until the link drops.
+        # Turn auto-connect back on, which connects now or at the next power-on.
         cv.Optional(CONF_CONNECT): button.button_schema(
             ConnectButton, icon="mdi:bluetooth-connect", entity_category=ENTITY_CATEGORY_CONFIG
         ),

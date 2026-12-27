@@ -53,8 +53,8 @@ switch:
     restore_mode: ALWAYS_OFF
     on_state:
       - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
-  # Always switch this one, not the relay: off moves the amp to Bluetooth first, because it
-  # pops loudly if it loses power on AUX. While it is off: no connecting, no BLE scanning.
+  # Always switch this one, not the relay: off sends the amp to standby first, because it
+  # pops loudly if it loses power while running. While it is off: no connecting, no BLE scanning.
   - platform: wuzhi_amp
     amp_power:
       id: amp_power

@@ -10,7 +10,7 @@ If you only want to control the amp from a phone or computer, use the [web app](
 - AUX priority: the amp starts on Bluetooth and jumps back to it when a phone connects. With this on, the bridge puts it back on AUX as long as a cable is plugged in
 - The volume of the amp's beeps, with a button to hear it
 - Disconnecting the phone
-- The amp's power, if you add a relay. It turns off without the loud pop that the amp makes on AUX, and comes back on the source you used last. You can also connect a push button for it
+- The amp's power, if you add a relay. It turns off without the amp's loud pop. You can also connect a push button for it
 
 There are also sensors for the AUX cable, Bluetooth audio and the connection to the amp. Gain goes up in small steps, so the volume never jumps.
 
@@ -37,7 +37,7 @@ The bridge looks for an amp whose name starts with "wuzhi". If yours is called s
 ## Documentation
 
 - [configuration.md](docs/configuration.md): all entities and options, other ESP32 boards, wiring a relay and button
-- [c6-zigbee.md](docs/c6-zigbee.md): ESP32-C6 over Zigbee instead of Wi-Fi (not yet tested)
+- [c6-zigbee.md](docs/c6-zigbee.md): ESP32-C6 over Zigbee instead of Wi-Fi
 - [troubleshooting.md](docs/troubleshooting.md): common problems and fixes
 - [how-it-works.md](docs/how-it-works.md): what the bridge sends to the amp and when
 - [development.md](docs/development.md): code layout, tests, building, releases

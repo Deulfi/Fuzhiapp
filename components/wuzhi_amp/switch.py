@@ -33,8 +33,8 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         # Gain to 0 in one write; off goes back to the old gain, stepped and capped.
         cv.Optional(CONF_MUTE): switch.switch_schema(MuteSwitch, icon="mdi:volume-off"),
-        # Reconnect by itself after a drop or reboot (kept across reboots). Off: only the
-        # Connect button connects. The Disconnect button turns it off.
+        # Connect by itself, also after a drop or reboot (kept across reboots). The Disconnect
+        # button turns it off, the Connect button turns it back on.
         cv.Optional(CONF_AUTO_CONNECT): switch.switch_schema(
             AutoConnectSwitch,
             default_restore_mode="RESTORE_DEFAULT_ON",
@@ -44,8 +44,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_BEEP): cv.invalid(
             "beep is a button now: move it to 'button: - platform: wuzhi_amp'"
         ),
-        # The amp's power, through another switch. Also serves as power_switch. Off moves the
-        # amp to Bluetooth first, because it pops loudly if it loses power on AUX.
+        # The amp's power, through another switch. Also serves as power_switch. Off sends the
+        # amp to standby first, because it pops loudly if it loses power while it is running.
         cv.Optional(CONF_AMP_POWER): switch.switch_schema(
             AmpPowerSwitch, icon="mdi:power"
         ).extend({cv.Required(CONF_RELAY): cv.use_id(switch.Switch)}),

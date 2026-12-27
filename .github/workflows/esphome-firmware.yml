@@ -21,6 +21,13 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Icomponents/wuzhi_amp tests/test_protocol.cpp \
             components/wuzhi_amp/wuzhi_protocol.cpp -o tests/test_protocol
           tests/test_protocol
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Zigbee2MQTT converter test
+        run: |
+          npm install --no-save --prefix . zigbee-herdsman-converters
+          node tests/test_converter.mjs
 
   build:
     runs-on: ubuntu-latest
