@@ -39,6 +39,7 @@ const entities = [
     button(7, 'Disconnect phone audio', {icon: 'mdi:bluetooth-off'}),
     button(8, 'Connect', {icon: 'mdi:bluetooth-connect', entityCategory: 'config'}),
     button(9, 'Disconnect', {icon: 'mdi:link-off', entityCategory: 'config'}),
+    toggle(10, 'Wi-Fi for updates', {icon: 'mdi:wifi', entityCategory: 'config'}),
     number(11, 'Gain', 30, {icon: 'mdi:volume-high'}),
     number(12, 'Beep volume', 30, {icon: 'mdi:volume-low', entityCategory: 'config'}),
     select(13, 'EQ', ['Normal', 'Rock', 'Pop', 'Classical', 'Jazz', 'Country', 'User'], {icon: 'mdi:equalizer'}),
@@ -100,6 +101,6 @@ export default {
     vendor: 'ESPHome',
     description: 'Bluetooth bridge for Wuzhi amplifiers',
     // Raise this when an entity is added or changes its cluster: Zigbee2MQTT then sets the board up again by itself.
-    version: '0.0.2',
+    version: '0.0.3',
     extend: [onOff({powerOnBehavior: false, homeassistant: {name: 'Amp power', icon: 'mdi:power'}}), bridge],
 };

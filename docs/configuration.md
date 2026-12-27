@@ -35,7 +35,7 @@ The bridge has no code for a particular chip. Set `chip` at the top of [`wuzhi-a
 | ESP32 (the original) | `esp32` | GPIO4, GPIO5 | GPIO5 is a boot strapping pin, so ESPHome warns about it. That is fine for a button with a pull-up. |
 | ESP32-C6 | `esp32c6` | GPIO2, GPIO3 | GPIO4 and GPIO5 are boot strapping pins here. Can also use [Zigbee](c6-zigbee.md) instead of Wi-Fi. |
 | ESP32-C5, ESP32-C61 | `esp32c5`, `esp32c61` | GPIO4, GPIO5 | |
-| ESP32-H2 | | | No Wi-Fi. Would need a Zigbee config like [the one for the C6](c6-zigbee.md). |
+| ESP32-H2 | | | No Wi-Fi. Would need a Zigbee config like [the one for the C6](c6-zigbee.md), without its Wi-Fi part. |
 | ESP32-S2 | | | Doesn't work: no Bluetooth. |
 
 The pins only matter if you include the relay and button. Check your board's pinout first: a pin that is free on the chip can be wired to something on the board.
