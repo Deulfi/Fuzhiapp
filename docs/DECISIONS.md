@@ -116,7 +116,7 @@ A rename restarts the amp. The app shows "Amp restarting…", reconnects by itse
 ## 2026-12-26 — Bridge: standby before a power-off, no last source, no blips
 Replaces the quiet power-off and the last source of 2026-12-25.
 - With a phone or PC connected, the amp plays its connection sound at every switch to Bluetooth. The bridge switched to Bluetooth before a power-off and cut the power in the middle of that sound, so it popped. Disconnecting the phone first took up to 4 s and didn't help either.
-- Off now sends standby (`AA 01 04 55`, A5) and opens the relay 0.6 s after the amp's answer, without an answer after 2 s. No switch, no sound. Tried on the amp from a PC, from AUX and from Bluetooth with the PC connected; not yet judged by ear.
+- Off now sends standby (`AA 01 04 55`, A5) and opens the relay 0.6 s after the amp's answer, without an answer after 2 s. No switch, no sound. Tried on the amp from a PC, from AUX and from Bluetooth with the PC connected. No pop any more (heard by the user, 2026-12-27).
 - Only a power cut ends standby, and it has to be long enough: after 1.1 s without power the amp confirmed source commands but ignored them, after 2 s it started normally. So the relay stays open for at least 5 s.
 - The bridge no longer restores the last source. It switched the amp to AUX with AUX priority off: after a disconnect the amp moves to AUX by itself, and that counted as the last source. AUX priority is the setting for this.
 - A source that the bridge switches to is shown at once, until the amp reports it or 2.5 s are over. Before, Home Assistant showed Bluetooth for a moment at every power-on with AUX priority on, and the old source for a moment after every pick.
@@ -128,3 +128,22 @@ Replaces the quiet power-off and the last source of 2026-12-25.
 - "Disconnect Bluetooth device when switching to AUX" is now off by default. With it on, Bluetooth plays only once the device has reconnected: 0.6 to 6.4 s in 20 of 21 tries with a Windows PC, once not within 30 s. With it off, the PC stayed connected and all 17 switches took 0.1 s.
 - A browser that has saved settings before keeps the old value, because the app can't tell a choice from the old default.
 - A switch to AUX that still waits for the amp gives way when the user picks a source again. Before, it could switch to AUX up to 2.5 s after the user had gone back to Bluetooth.
+
+## 2026-12-27 — Bridge: C6 updates over Zigbee, no Wi-Fi
+- Wi-Fi for updates needed the user's Wi-Fi password in the firmware, so it only worked for own builds. ESPHome's Zigbee can't receive updates (2026.12.2). The component `zigbee_ota` adds that with the update client that the Zigbee library already has. It can go once ESPHome does this itself.
+- That library (2.0.5) has two gaps, which the component covers. After a stop from Zigbee2MQTT it reports nothing and refuses every further update until a restart: the component gives up after 30 s without a block. And it reports success even after a failed check: the component reports the failure itself first.
+- Blocks have 50 bytes, Zigbee2MQTT's default; 64 are too long for one Zigbee message and didn't arrive. The 1.17 MB took 97 minutes with Zigbee2MQTT's default pause, and 49 with the shortest one and the amp connected. Lost blocks don't matter: when the board lost its Zigbee connection for a moment, the update went on after 5 s.
+- Tried on the board: a wrong file, a damaged file, a stopped update, a restart in the middle, a slow download and a version that never starts. After that one the board was back on the old version after 9 s; Zigbee2MQTT showed the new number as installed until it looked again.
+- Zigbee2MQTT looks for a new version only when the board asks, and at most once a day. So the board asks a minute after its start and then every 12 hours. A scheduled update starts then too.
+- Each release contains the update file and a list with its version, checksum and address for Zigbee2MQTT's "OTA index override file name".
+- The board installs every intact update file for it, without a signature: whoever is in the Zigbee network could send one. Signing would need a secret key in the public build.
+
+## 2026-12-27 — Bridge: a restart of the board leaves the amp alone
+- An update of the bridge cut the amp's power, and with "Amp power after restart" set to Off it stayed off. There is no reason for that (user): the bridge only has to let go of the amp for a moment.
+- The relay pin now keeps its level while the board restarts by itself (`hold_state`, from ESPHome 2026.11). The relay's state is in RTC memory: a restart keeps it, a power cut clears it. So after a power cut the relay still starts off, and "Amp power after restart" counts only then.
+- The bridge disconnects from the amp right before the restart and is back after about 10 s. Not at the start of the update, which can take 100 minutes over Zigbee.
+- A pause of AUX priority survives the restart. Without that, an amp playing over Bluetooth would move to AUX.
+- If the amp is being turned off at that moment, the relay opens before the restart: the amp is in standby then, and only a power cut ends that.
+- Tried on the C6 with the amp on AUX and on Bluetooth: volume and source were the same after every restart. The exception is a new version that never starts: the chip then resets itself completely and lets go of the relay for about 0.7 s. The amp got through that twice and started fresh twice.
+- "Amp power after restart" was tried with restarts that counted as power cuts. Not tried: a real power cut, and the C3, which has the same change and builds.
+- "Amp power" and "Amp connected" are now sent after every restart of the C6. Before, Home Assistant kept showing the old state when the amp stayed off.
