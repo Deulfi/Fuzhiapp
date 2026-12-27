@@ -83,5 +83,5 @@ Install, then Wirelessly. With `refresh: 1d`, a new component version from GitHu
 To stay on a released version instead of the newest commit, use the release tag as `ref`:
 
 ```yaml
-      ref: esphome-v0.2.2
+      ref: esphome-v0.2.3
 ```

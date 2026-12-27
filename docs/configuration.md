@@ -163,7 +163,7 @@ If you move the relay to another pin later, unplug the board once after that upd
 
 - Off sends the amp to standby first and cuts the power about 0.7 s later, because the amp pops loudly if it loses power while it is running. If the amp doesn't answer, the power goes off after 2 s.
 - The power then stays off for at least 5 s. After a shorter break the amp wakes up only halfway: it connects, but ignores the source. If you turn it on sooner, Amp power shows on and the amp starts a few seconds later.
-- Standby needs the connection to the amp. Without it (Auto-connect off, or another app holds the amp), the power goes off at once and the amp pops.
+- Standby needs the connection to the amp. Without it (Auto-connect off, another app holds the amp, or the board is being updated), the power goes off at once and the amp pops.
 - While the power is off, the bridge doesn't try to connect and stops BLE scanning, so it doesn't keep looking for an amp without power. On: it scans and connects, if Auto-connect is on.
 - If only the board restarts, for example after an update, the amp stays on or off as it was. The bridge is just disconnected from it for about 10 seconds. The update from firmware 0.1.0 is the last one that cuts the amp's power for a moment: turn Amp power off before it, or the amp pops.
 - Amp power after restart is for when the board itself had no power: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.

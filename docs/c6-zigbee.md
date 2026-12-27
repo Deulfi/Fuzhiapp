@@ -26,7 +26,13 @@ To pair again, hold the board's BOOT button for 5 to 30 seconds and let go.
 
 ## Updates
 
-Updates come through Zigbee2MQTT. With its default settings, one takes about 100 minutes; with poor Zigbee reception it can take several hours. The amp keeps playing the whole time. At the end the board restarts, and the bridge is disconnected from the amp for about 10 seconds. If a new version doesn't start, the board goes back to the old one; only then can the amp lose power for a moment.
+Updates come through Zigbee2MQTT. With its default settings, one takes about 100 minutes; with poor Zigbee reception it can take several hours. From version 0.2.3 on, the bridge turns Bluetooth off meanwhile, because it can slow the update down. The amp keeps playing, but the bridge can't control it, and switching the amp off makes it pop. So:
+
+- update when you don't need the bridge for one or two hours,
+- or use the amp's knobs and the [web app](https://github.com/Deulfi/Fuzhiapp) meanwhile,
+- or flash the new version over USB instead, as in step 2 of [Setup](#setup).
+
+At the end the board restarts, and about 10 seconds later it is connected to the amp again. Home Assistant can take a minute to show that. If a new version doesn't start, the board goes back to the old one; only then can the amp lose power for a moment.
 
 **By hand:** in Zigbee2MQTT, open the device and its About tab. Under "Firmware version", choose the source "Custom firmware", enter this address and press "Update device firmware":
 

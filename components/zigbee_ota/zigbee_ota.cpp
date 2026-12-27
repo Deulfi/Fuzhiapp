@@ -102,6 +102,8 @@ ezb_zcl_status_t ZigbeeOta::on_progress(const ezb_zcl_ota_upgrade_client_progres
       this->file_ = UpdateFile(this->size_);
       this->backend_ = ota::make_ota_backend();
       ESP_LOGI(TAG, "Update to version %" PRIu32 ", %" PRIu32 " bytes", this->version_, this->size_);
+      // ESPHome closes its Bluetooth connections and stops scanning on this: both take radio time from Zigbee.
+      this->notify_state_deferred_(ota::OTA_STARTED, 0.0f, 0);
       if (this->backend_->begin(this->size_) != ota::OTA_RESPONSE_OK)
         return this->fail_("can't write the flash", EZB_ZCL_STATUS_ABORT);
       break;
@@ -134,7 +136,7 @@ ezb_zcl_status_t ZigbeeOta::on_progress(const ezb_zcl_ota_upgrade_client_progres
       if (!this->verified_) return this->fail_("no answer from the server", EZB_ZCL_STATUS_ABORT);
       this->defer([this]() {
         ESP_LOGI(TAG, "Update done, restarting");
-        // ESPHome closes its Bluetooth connections on this. Not at the start: an update can take two hours.
+        // Again: if the amp was switched on during the update, the bridge is connected to it.
         this->notify_state_(ota::OTA_STARTED, 0.0f, 0);
         this->notify_state_(ota::OTA_COMPLETED, 100.0f, 0);
         this->set_timeout(RESTART_DELAY_MS, []() { App.safe_reboot(); });
@@ -175,7 +177,10 @@ ezb_zcl_status_t ZigbeeOta::fail_(const char *why, ezb_zcl_status_t status) {
 }
 
 void ZigbeeOta::stop_() {
-  if (this->backend_ != nullptr) this->backend_->abort();
+  if (this->backend_ != nullptr) {
+    this->backend_->abort();
+    this->notify_state_deferred_(ota::OTA_ERROR, 0.0f, ota::OTA_RESPONSE_ERROR_UNKNOWN);  // Bluetooth scans again
+  }
   this->backend_.reset();
   this->last_block_ = 0;
 }

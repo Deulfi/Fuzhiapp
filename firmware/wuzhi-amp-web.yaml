@@ -8,7 +8,7 @@ packages:
 esphome:
   project:
     name: deulfi.wuzhi-amp-bridge-web
-    version: "0.2.2"
+    version: "0.2.3"
 
 dashboard_import:
   package_import_url: github://Deulfi/Fuzhiapp/firmware/wuzhi-amp-web.yaml@esphome-bridge
