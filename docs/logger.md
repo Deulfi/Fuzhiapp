@@ -54,7 +54,7 @@ Add notes while testing ("turning the knob now", "phone connected"). They make a
 
 **SDK probes.** Read-only commands from [SDK_EXTRAS.md](SDK_EXTRAS.md) §2 that the vendor app never sends. "Run all" sends them in turn and logs a summary. Use it to find out what a firmware implements.
 
-**Commands with no use on the ZK-502MT.** Reboot does nothing, and power off leaves the amp half-asleep until it is power-cycled.
+**Commands with no use on the ZK-502MT.** Reboot does nothing, and power off leaves the amp half-asleep until it is power-cycled. (The ESP32 bridge uses it right before it cuts the power.)
 
 ## The guard
 

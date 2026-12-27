@@ -21,11 +21,11 @@ Marks:
 | Reconnect by itself | yes | yes | PWA: on page load, if the browser allows it (README, Q & A). Bridge: always, with a back-off after a failed auth |
 | Reconnect after a browser restart | yes | n/a | Waits for the amp's advertisement, then retries |
 | Reconnect after a rename restart | yes | n/a | Also applies the on-connect profile. Bridge has no rename |
-| Disconnect and stay disconnected | built | yes | Frees the single control connection for the other side or the vendor app. PWA: Settings, kept until Connect is pressed. Bridge: Disconnect button (turns Auto-connect off), kept across reboots |
-| Connect on demand / auto-connect setting | yes | yes | Bridge: Connect button and Auto-connect switch; with it off, Connect holds the link until it drops |
-| Show "not connected" instead of stale values | yes | yes | PWA hides the controls. Bridge: numbers, sensors, Source and EQ go unknown (Source and EQ: not yet tested on the amp), Mute shows off |
+| Disconnect and stay disconnected | built | yes | Frees the single control connection for the other side or the vendor app. PWA: Settings, kept until Connect is pressed. Bridge: Disconnect button (turns Auto-connect off), kept across reboots until Connect is pressed |
+| Connect on demand / auto-connect setting | yes | yes | Bridge: Auto-connect switch; Connect turns it back on |
+| Show "not connected" instead of stale values | yes | yes | PWA hides the controls. Bridge: unknown, but the last values stay while the amp is off and for 30 s after a power-on or a lost connection |
 | Amp power relay and push button | n/a | yes | Bridge: GPIO4 relay, GPIO5 push button or touch module, disabled in Home Assistant by default. Relay off: no connecting, no BLE scanning. "Amp power after restart": last state, on or off |
-| Quiet power-off | n/a | built | The amp pops loudly if it loses power on AUX. Bridge: switches to Bluetooth first and cuts the power 0.5 s after the amp reports it. Needs the connection |
+| Quiet power-off | n/a | built | The amp pops loudly if it loses power while it is running. Bridge: sends it to standby and cuts the power 0.6 s after its answer. Needs the connection |
 | Forget the amp | n/a | yes | PWA: the browser's site settings do this |
 | Tell when Bluetooth is off | yes | n/a | |
 
@@ -36,7 +36,7 @@ Marks:
 | Switch Bluetooth / AUX | yes | yes | Re-selecting the current source pauses playback, so it is never sent |
 | Live source from the amp's push | yes | yes | `AA 02 21 n 55`, arrives 3-4 times per change |
 | AUX priority | yes | yes | Switch only; the phone stays connected. PWA only while open, reacts to changes only. Bridge also acts on connect (the amp starts on Bluetooth after power-on), and a Bluetooth pick stays paused across reconnects |
-| Last source after a power-on | no | built | The amp always starts on Bluetooth. Bridge: only if it switches the amp's power; AUX priority wins. PWA: a profile applied on connect can set the source |
+| Last source after a power-on | no | no | The amp always starts on Bluetooth. Bridge: AUX priority can switch it to AUX. PWA: a profile applied on connect can set the source |
 | AUX priority timing settings | yes | no | PWA: logger, Timing section. Bridge: fixed at the PWA defaults (2 s gap, 2.5 s re-check, 6 per minute) |
 | Disconnect phone audio | yes | yes | Opcode 06; only works while the amp is on Bluetooth |
 | Option: disconnect Bluetooth device when switching to AUX | yes | no | Applies only to the user's own switch, never to AUX priority. Bridge: press Disconnect phone audio, or a Home Assistant automation |
@@ -74,7 +74,7 @@ Marks:
 
 | Feature | PWA | Bridge | Notes |
 |---|---|---|---|
-| Nothing sent on connect unless set up | yes | yes | PWA: a profile set to auto-apply. Bridge: only a switch to AUX, for AUX priority (if on) or the last source after a power-on |
+| Nothing sent on connect unless set up | yes | yes | PWA: a profile set to auto-apply. Bridge: only a switch to AUX, if AUX priority is on |
 | Profiles (saved gain, EQ, source) | yes | n/a | Bridge: use Home Assistant scenes |
 | Activity list | yes | n/a | Bridge: ESPHome log, Home Assistant logbook |
 | Home Assistant | n/a | yes | |

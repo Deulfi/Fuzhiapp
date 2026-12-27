@@ -259,7 +259,7 @@ Tested on the ZK-502MT (A1, A2, A7): model, beep and pairing code can be read; b
 | **Indicator LED brightness** | `AA 02 0A level 55`: level 0…8 (UI default 8). The slider is hidden behind a preference flag in this build | `AA 01 1A 55` → `AA 02 1A level 55` |
 | **Authenticity / model query** | – | `AA 01 01 55` → ≥19 bytes: `AA len 01` + 3 ASCII model code (e.g. "005", the app maps it to "100") + 3 ASCII + 4 ASCII + 6 bytes (the app compares them, read as a number, with 180418 to decide genuine/not). The ZK-502MT's reply: DEVICE_ID_AND_FIRMWARE.md §2.3 |
 | **TWS button** | `AA 01 0B 55` (no reply handling). Likely pairs two amps as a stereo pair [I] | – |
-| **Sleep timer expiry** | `AA 01 04 55`, sent by the app **when its own lullaby timer ends**, right after it pauses phone playback. Puts the ZK-502MT in a standby where it ignores source switching until it is power-cycled (tested, A5) | – |
+| **Sleep timer expiry** | `AA 01 04 55`, sent by the app **when its own lullaby timer ends**, right after it pauses phone playback. Puts the ZK-502MT in a standby where it ignores source switching until it is power-cycled (tested, A5). The bridge sends it before it cuts the amp's power | – |
 
 Notes:
 - **"Shake and cut the song" is phone-only** (accelerometer + a "next track" command). No device command exists for it.

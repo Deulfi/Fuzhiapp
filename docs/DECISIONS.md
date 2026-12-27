@@ -112,3 +112,14 @@ A rename restarts the amp. The app shows "Amp restarting…", reconnects by itse
 - AUX priority wins over the last source. They only disagree if Bluetooth was used last; if the last source won there, AUX priority would never act on a power-on.
 - Source and EQ go "unknown" instead of offering "Idle" and "Not connected", which could be picked but did nothing.
 - Beep is a button, not a switch: it is there to hear the set volume. It always sends "on", so volume 0 is the way to turn the beep off.
+
+## 2026-12-26 — Bridge: standby before a power-off, no last source, no blips
+Replaces the quiet power-off and the last source of 2026-12-25.
+- With a phone or PC connected, the amp plays its connection sound at every switch to Bluetooth. The bridge switched to Bluetooth before a power-off and cut the power in the middle of that sound, so it popped. Disconnecting the phone first took up to 4 s and didn't help either.
+- Off now sends standby (`AA 01 04 55`, A5) and opens the relay 0.6 s after the amp's answer, without an answer after 2 s. No switch, no sound. Tried on the amp from a PC, from AUX and from Bluetooth with the PC connected; not yet judged by ear.
+- Only a power cut ends standby, and it has to be long enough: after 1.1 s without power the amp confirmed source commands but ignored them, after 2 s it started normally. So the relay stays open for at least 5 s.
+- The bridge no longer restores the last source. It switched the amp to AUX with AUX priority off: after a disconnect the amp moves to AUX by itself, and that counted as the last source. AUX priority is the setting for this.
+- A source that the bridge switches to is shown at once, until the amp reports it or 2.5 s are over. Before, Home Assistant showed Bluetooth for a moment at every power-on with AUX priority on, and the old source for a moment after every pick.
+- Without a connection the last values stay only while the amp is off and for 30 s after a power-on or a lost connection; the real ones take about 10 s. Then, and at once after Disconnect, they are unknown. Kept for longer, they looked as if a change had worked.
+- Connect turns Auto-connect back on. Before, it held only one session: after Disconnect and Connect the bridge looked normal, but stayed without a connection after the next power-on. The web app's Disconnect also lasts only until Connect.
+- Zigbee: Source, AUX cable and Bluetooth audio are numbers on the board. ESPHome's switches and binary sensors can't be unknown over Zigbee, and a switch doesn't send a state it already has, so a pick that the amp didn't take stayed on display.
