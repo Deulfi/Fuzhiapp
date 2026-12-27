@@ -46,6 +46,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   void setup() override;
   void loop() override;
   void dump_config() override;
+  void on_shutdown() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
 
   void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
@@ -180,6 +181,7 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
 
   void step_gain_();
   void switch_source_(bool to_aux, const char *why);
+  void suspend_priority_(bool on);
   void enforce_priority_(const char *why);
   void write_eq_(uint8_t mode, const int8_t gains[10]);
   void retry_eq_(const char *why);
@@ -311,7 +313,8 @@ class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espb
   // AUX priority (PWA amp.ts enforcePriority), but also acts on connect (see enforce_priority_).
   static constexpr uint8_t PRIORITY_MAX_PER_MINUTE = 6;
   bool aux_priority_{false};
-  bool priority_suspended_{false};  // the user picked Bluetooth; kept across reconnects
+  bool priority_suspended_{false};  // the user picked Bluetooth; kept across reconnects and restarts
+  ESPPreferenceObject suspended_pref_;
   bool priority_gave_up_{false};
   uint32_t priority_tries_[PRIORITY_MAX_PER_MINUTE]{};
   uint8_t priority_try_count_{0};

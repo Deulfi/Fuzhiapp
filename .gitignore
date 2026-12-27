@@ -2,9 +2,10 @@
 secrets.yaml
 # ESPHome build output
 .esphome/
-# host test binary
+# host test binaries
 tests/test_protocol
-tests/test_protocol.exe
+tests/test_zigbee_update
+tests/*.exe
 # zigbee-herdsman-converters, for the converter test
 node_modules/
 # Python cache, written when ESPHome loads the local component

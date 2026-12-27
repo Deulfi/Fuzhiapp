@@ -8,13 +8,16 @@
 | `components/wuzhi_amp/wuzhi_amp.h/.cpp` | The ESPHome component: `ble_client` node, BLE scan listener, connection state machine, entities. |
 | `components/wuzhi_amp/__init__.py` | Component schema and code generation. |
 | `components/wuzhi_amp/{number,select,switch,button,binary_sensor,text_sensor}.py` | Entity platforms. |
+| `components/zigbee_ota/` | Updates over Zigbee, which ESPHome doesn't have: an `ota` platform for any config with `zigbee`. |
 | `tests/test_protocol.cpp` | Host tests for the protocol core. |
 | `firmware/wuzhi-amp-lean.yaml`, `firmware/wuzhi-amp-web.yaml` | Configs of the public firmware files (Home Assistant only, and with the control page). |
 | `wuzhi-amp.yaml` | Example config for any chip, using the local component. |
 | `packages/power-relay.yaml` | Amp power relay and button (optional hardware), included by the configs. |
-| `wuzhi-amp-c6-zigbee.yaml` | ESP32-C6 Zigbee config, not part of releases. |
+| `wuzhi-amp-c6-zigbee.yaml` | Config of the ESP32-C6 firmware over Zigbee, also of the public file. |
 | `zigbee2mqtt/wuzhi-amp.mjs` | Zigbee2MQTT converter for that config: real buttons and selects, as on the Wi-Fi bridge. |
 | `tests/test_converter.mjs` | Checks the converter against the Zigbee config. |
+| `tools/zigbee_update_file.py` | Makes the update file for Zigbee2MQTT out of the C6 firmware. |
+| `tests/test_zigbee_update.cpp` | Checks that the board gets the firmware back out of that file. |
 | `secrets.example.yaml` | Template for `secrets.yaml`. |
 | `.github/workflows/esphome-firmware.yml` | Runs the tests, builds the firmware files and releases. |
 
@@ -80,6 +83,20 @@ node tests/test_converter.mjs
 
 It checks that the converter and `wuzhi-amp-c6-zigbee.yaml` have the same names on the same endpoints, and that every value gets to the board and back.
 
+The update file for Zigbee2MQTT, also from the main folder, with the OTA file of a C6 build:
+
+```sh
+python tools/zigbee_update_file.py firmware.bin update.ota
+```
+
+```sh
+g++ -std=c++17 -Wall -Wextra -Icomponents/zigbee_ota tests/test_zigbee_update.cpp -o tests/test_zigbee_update
+```
+
+```sh
+tests/test_zigbee_update firmware.bin update.ota
+```
+
 ## Building
 
 - Own build with the local component: `esphome run wuzhi-amp.yaml` (see [install-command-line.md](install-command-line.md)).
@@ -92,11 +109,12 @@ It checks that the converter and `wuzhi-amp-c6-zigbee.yaml` have the same names 
 
 - `test` runs the host tests and the converter test.
 - `build` builds both public variants for the ESP32-C3 with `esphome/build-action` and keeps the `.bin` files as run artifacts.
-- `compile` builds `wuzhi-amp.yaml` for the original ESP32, the ESP32-S3 and the ESP32-C6, and the Zigbee config, only to see that they still compile.
+- `zigbee` does the same for the ESP32-C6 over Zigbee, makes and tests its update file, and writes the list in which Zigbee2MQTT looks for new versions.
+- `compile` builds `wuzhi-amp.yaml` for the original ESP32, the ESP32-S3 and the ESP32-C6, only to see that they still compile.
 
 A release:
 
-1. Set `version` under `esphome: project:` in both `firmware/*.yaml`.
+1. Set `version` under `esphome: project:` in both `firmware/*.yaml` and in `wuzhi-amp-c6-zigbee.yaml`. Zigbee2MQTT only installs a higher version.
 2. Commit and push.
 3. Tag and push the tag:
 
@@ -108,7 +126,7 @@ A release:
    git push origin esphome-v0.1.0
    ```
 
-If the tests and both firmware builds pass, the workflow publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin` as a GitHub release. `main`'s README links to the latest release.
+If the tests and the three firmware builds pass, the workflow publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin`, `wuzhi-amp-c6-zigbee-factory.bin`, `wuzhi-amp-c6-zigbee.ota` and `zigbee-updates.json` as a GitHub release. `main`'s README links to the latest release.
 
 ## Branches
 

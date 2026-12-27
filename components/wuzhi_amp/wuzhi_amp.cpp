@@ -3,6 +3,7 @@
 #ifdef USE_ESP32
 
 #include <esp_gattc_api.h>
+#include <esp_system.h>
 
 #include <algorithm>
 #include <cmath>
@@ -96,6 +97,12 @@ void WuzhiAmp::setup() {
       ESP_LOGI(TAG, "No amp stored; looking for one named \"%s...\"", this->name_prefix_.c_str());
     }
   }
+  // The amp keeps running while only the board restarts, so a picked Bluetooth stays picked.
+  this->suspended_pref_ = global_preferences->make_preference<bool>(fnv1_hash("wuzhi_amp_priority_suspended"));
+  const auto reason = esp_reset_reason();
+  bool suspended = false;
+  if (reason != ESP_RST_POWERON && reason != ESP_RST_BROWNOUT) this->suspended_pref_.load(&suspended);
+  this->suspend_priority_(suspended);
   this->reset_link_();  // the entities have no last value yet, so they start as unknown
 #ifdef USE_SWITCH
   if (this->auto_connect_switch_ != nullptr) {
@@ -127,6 +134,10 @@ void WuzhiAmp::setup() {
   this->defer([this]() {
     if (!this->powered_) this->set_scanning_(false);
   });
+}
+
+void WuzhiAmp::on_shutdown() {
+  if (this->power_off_at_ != 0) this->cut_power_();  // the amp is in standby, only a power cut ends that
 }
 
 void WuzhiAmp::dump_config() {
@@ -813,7 +824,7 @@ void WuzhiAmp::set_aux_cable_(bool in) {
     this->enforce_priority_(was_known ? "cable plugged in" : "on connect");
   } else if (this->priority_suspended_) {
     // Also when found unplugged on connect: the cable came out while disconnected.
-    this->priority_suspended_ = false;
+    this->suspend_priority_(false);
     ESP_LOGI(TAG, "AUX priority active again (cable unplugged)");
   }
 #ifdef USE_BINARY_SENSOR
@@ -848,7 +859,7 @@ void WuzhiAmp::request_source(size_t index) {
   const bool to_aux = index == SOURCE_AUX;
   // The user's own choice: Bluetooth pauses AUX priority, AUX resumes it (PWA pickSource).
   if (this->aux_priority_ && this->priority_suspended_ != !to_aux) {
-    this->priority_suspended_ = !to_aux;
+    this->suspend_priority_(!to_aux);
     ESP_LOGI(TAG, "%s", to_aux ? "AUX priority active again" : "AUX priority paused (Bluetooth picked)");
   }
   const proto::Source want = to_aux ? proto::Source::AUX : proto::Source::BLUETOOTH;
@@ -962,7 +973,7 @@ void WuzhiAmp::retry_eq_(const char *why) {
 
 void WuzhiAmp::set_aux_priority(bool on) {
   this->aux_priority_ = on;
-  this->priority_suspended_ = false;
+  this->suspend_priority_(false);
   this->priority_gave_up_ = false;
   this->priority_try_count_ = 0;
   ESP_LOGI(TAG, "AUX priority %s", on ? "on" : "off");
@@ -972,6 +983,11 @@ void WuzhiAmp::set_aux_priority(bool on) {
   // Turning it on doesn't switch by itself: it reacts to the next change (like the PWA).
 }
 
+void WuzhiAmp::suspend_priority_(bool on) {
+  this->priority_suspended_ = on;
+  this->suspended_pref_.save(&on);
+}
+
 // Switch back to AUX when the amp is on Bluetooth or idle while a cable is in: on connect and
 // when the amp leaves AUX. A phone connecting often pulls the amp back to Bluetooth a moment
 // later, so every attempt is re-checked. At most one try per 2 s and 6 per minute, so it can
@@ -979,7 +995,7 @@ void WuzhiAmp::set_aux_priority(bool on) {
 // Unlike the PWA this also acts on connect: with a power relay the amp often starts on
 // Bluetooth with a cable in, and nothing would change after that. Picking Bluetooth pauses it
 // until AUX is picked, the cable is unplugged, AUX priority is toggled or the amp power is
-// switched off; that pause survives reconnects.
+// switched off; that pause survives reconnects and a restart of only the board.
 void WuzhiAmp::enforce_priority_(const char *why) {
   // Disconnecting the phone passes through Bluetooth on purpose; end_drop_() checks again.
   if (!this->aux_priority_ || this->priority_suspended_ || this->drop_ != Drop::IDLE) return;
@@ -1352,7 +1368,7 @@ void WuzhiAmp::set_amp_power(bool on) {
   this->reconnect_at_ = 0;
   this->update_auto_connect_();
   if (!on) {
-    this->priority_suspended_ = false;  // the amp starts fresh on the next power-on
+    this->suspend_priority_(false);     // the amp starts fresh on the next power-on
     this->set_bt_audio_(false);         // the last value can't be true any more
     this->close_link_();
   }

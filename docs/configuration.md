@@ -34,8 +34,9 @@ The bridge has no code for a particular chip. Set `chip` at the top of [`wuzhi-a
 | ESP32-S3 | `esp32s3` | GPIO4, GPIO5 | |
 | ESP32 (the original) | `esp32` | GPIO4, GPIO5 | GPIO5 is a boot strapping pin, so ESPHome warns about it. That is fine for a button with a pull-up. |
 | ESP32-C6 | `esp32c6` | GPIO2, GPIO3 | GPIO4 and GPIO5 are boot strapping pins here. Can also use [Zigbee](c6-zigbee.md) instead of Wi-Fi. |
-| ESP32-C5, ESP32-C61 | `esp32c5`, `esp32c61` | GPIO4, GPIO5 | |
-| ESP32-H2 | | | No Wi-Fi. Would need a Zigbee config like [the one for the C6](c6-zigbee.md), without its Wi-Fi part. |
+| ESP32-C5 | `esp32c5` | GPIO4, GPIO5 | |
+| ESP32-C61 | `esp32c61` | GPIO4, GPIO5 | With a relay, also set `power_relay_storage: flash`: this chip has no RTC memory. After a power cut, the relay then takes its last state for a moment before "Amp power after restart" applies. |
+| ESP32-H2 | | | No Wi-Fi. Would need a Zigbee config like [the one for the C6](c6-zigbee.md). |
 | ESP32-S2 | | | Doesn't work: no Bluetooth. |
 
 The pins only matter if you include the relay and button. Check your board's pinout first: a pin that is free on the chip can be wired to something on the board.
@@ -136,7 +137,7 @@ switch:
 
 ## Amp power relay and button
 
-Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both. In your own config, add [`packages/power-relay.yaml`](../packages/power-relay.yaml):
+Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both. In your own config (ESPHome 2026.11 or newer), add [`packages/power-relay.yaml`](../packages/power-relay.yaml):
 
 ```yaml
 packages:
@@ -158,11 +159,14 @@ substitutions:
   power_button_inverted: "true"
 ```
 
+If you move the relay to another pin later, unplug the board once after that update. Until then the old pin keeps its level.
+
 - Off sends the amp to standby first and cuts the power about 0.7 s later, because the amp pops loudly if it loses power while it is running. If the amp doesn't answer, the power goes off after 2 s.
 - The power then stays off for at least 5 s. After a shorter break the amp wakes up only halfway: it connects, but ignores the source. If you turn it on sooner, Amp power shows on and the amp starts a few seconds later.
 - Standby needs the connection to the amp. Without it (Auto-connect off, or another app holds the amp), the power goes off at once and the amp pops.
 - While the power is off, the bridge doesn't try to connect and stops BLE scanning, so it doesn't keep looking for an amp without power. On: it scans and connects, if Auto-connect is on.
-- Amp power after restart: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.
+- If only the board restarts, for example after an update, the amp stays on or off as it was. The bridge is just disconnected from it for about 10 seconds. The update from firmware 0.1.0 is the last one that cuts the amp's power for a moment: turn Amp power off before it, or the amp pops.
+- Amp power after restart is for when the board itself had no power: Last state (default), On or Off. The relay stays off until the board has booted (well under a second), then is set accordingly. The first boot with Last state turns it on, so the bridge also works without a relay.
 - Button wiring: a push button between the pin and GND uses the defaults. A touch module (TTP223 and similar) drives the pin high while touched: set `power_button_mode: INPUT_PULLDOWN` and `power_button_inverted: "false"`, or the button shows "on" while untouched and toggles on release.
 - The relay, the button and Amp power after restart are disabled in Home Assistant by default; enable them on the device page if you use the hardware. The button works either way.
 
@@ -175,7 +179,12 @@ switch:
   - platform: gpio
     id: amp_power_relay
     internal: true
-    pin: GPIO4
+    # hold_state and storage: rtc keep the amp on while the board restarts after an update.
+    pin:
+      number: GPIO4
+      hold_state: true
+    restore_state:
+      storage: rtc
   - platform: wuzhi_amp
     amp_power:
       id: amp_power
@@ -195,7 +204,6 @@ No config change is needed: the pin stays high for as long as Amp power is on. K
 - Size it for the amp's supply voltage and at least its adapter's current, with headroom for the inrush into the amp's capacitors.
 - Put a 10 kOhm resistor from the control pin to GND, so the amp stays off while the board boots.
 - The board itself must be powered from before the switch.
-- The pin drops while the board restarts, also after an update, so the amp loses power for a moment. A relay does the same. That pops: turn Amp power off first.
 
 ## Source
 
@@ -251,7 +259,7 @@ Off by default; the setting is kept across reboots of the board. Same rules as t
 - Then reacts to changes the amp reports: AUX cable plugged in, or the amp moving to Bluetooth or idle. Turning AUX priority on switches nothing by itself.
 - Switches to AUX only while a cable is in. Never disconnects the phone.
 - At most one switch every 2 s and 6 per minute, then a pause of a minute. Each switch is checked again 2.5 s later, because a phone often pulls the amp back.
-- Picking Bluetooth in the source select pauses it, also across reconnects. Picking AUX, unplugging the cable, toggling AUX priority or switching the amp power relay off resumes it.
+- Picking Bluetooth in the source select pauses it, also across reconnects and a restart of only the board. Picking AUX, unplugging the cable, toggling AUX priority or switching the amp power relay off resumes it.
 
 ## Beep
 

@@ -43,6 +43,7 @@ const device = new Device();
 addExternalDefinition(converter);
 const definition = await findByDevice(device);
 assert.equal(definition.model, converter.model);
+assert.ok(definition.ota);
 
 const exposes = definition.exposes.filter((x) => x.type !== 'switch' && x.name !== 'linkquality');
 assert.deepEqual(exposes.map((x) => x.label).sort(), [...board.keys()].sort());

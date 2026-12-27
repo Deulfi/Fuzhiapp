@@ -1,6 +1,7 @@
 # Tests and builds the bridge from the checked-out code, on pushes and pull requests.
-# build: the public ESP32-C3 firmware as downloadable artifacts; a tag "esphome-v*" also
-# publishes them as a GitHub release. compile: other chips, only to see that they still build.
+# build: the public ESP32-C3 firmware as downloadable artifacts. zigbee: the same for the ESP32-C6
+# over Zigbee, with its update file for Zigbee2MQTT. A tag "esphome-v*" also publishes them as a
+# GitHub release. compile: other chips, only to see that they still build.
 name: ESPHome firmware
 
 on:
@@ -55,6 +56,32 @@ jobs:
           name: wuzhi-amp-${{ matrix.variant }}
           path: out/*.bin
 
+  zigbee:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: esphome
+        uses: esphome/build-action@v8.1.0
+        with:
+          yaml-file: wuzhi-amp-c6-zigbee.yaml
+          # The components from this checkout, not the ones on GitHub.
+          substitutions: component_source=components
+      - name: Update file, and the list for Zigbee2MQTT
+        run: |
+          mkdir -p out
+          cp "${{ steps.esphome.outputs.name }}"/*.factory.bin out/wuzhi-amp-c6-zigbee-factory.bin
+          cp "${{ steps.esphome.outputs.name }}"/*.ota.bin firmware.bin
+          python3 tools/zigbee_update_file.py firmware.bin out/wuzhi-amp-c6-zigbee.ota \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/wuzhi-amp-c6-zigbee.ota" \
+            out/zigbee-updates.json
+          g++ -std=c++17 -Wall -Wextra -Icomponents/zigbee_ota tests/test_zigbee_update.cpp -o tests/test_zigbee_update
+          tests/test_zigbee_update firmware.bin out/wuzhi-amp-c6-zigbee.ota
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wuzhi-amp-c6-zigbee
+          path: out/*
+
   compile:
     runs-on: ubuntu-latest
     strategy:
@@ -64,7 +91,6 @@ jobs:
           - { config: wuzhi-amp.yaml, substitutions: chip=esp32 }
           - { config: wuzhi-amp.yaml, substitutions: chip=esp32s3 }
           - { config: wuzhi-amp.yaml, substitutions: chip=esp32c6 }
-          - { config: wuzhi-amp-c6-zigbee.yaml, substitutions: component_source=components }
     steps:
       - uses: actions/checkout@v4
       - name: Throwaway secrets
@@ -76,7 +102,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/esphome-v')
-    needs: [test, build]
+    needs: [test, build, zigbee]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,7 +115,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.bin \
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "ESP32 bridge $GITHUB_REF_NAME" \
-            --notes "Firmware for an ESP32-C3 Super Mini. factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. lean: Home Assistant only. web: adds a control page on the board."
+            --notes "Firmware for an ESP32-C3 Super Mini (lean, web) and an ESP32-C6 Super Mini (c6-zigbee). factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. c6-zigbee.ota: update through Zigbee2MQTT. lean: Home Assistant only. web: adds a control page on the board."

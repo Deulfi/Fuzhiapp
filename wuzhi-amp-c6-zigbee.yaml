@@ -1,7 +1,7 @@
 # ESP32-C6 Super Mini as a Zigbee bridge to a Wuzhi ZK-502MT amp: Bluetooth LE to the amp,
-# Zigbee to Zigbee2MQTT or ZHA. Wi-Fi is off and only for updates. See docs/c6-zigbee.md.
+# Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi: updates come over Zigbee too. See docs/c6-zigbee.md.
 #
-# Runs on a C6 Super Mini, built with ESPHome 2026.12.1. Wi-Fi updates: not tested yet.
+# Runs on a C6 Super Mini, built with ESPHome 2026.12.2.
 
 substitutions:
   # Not GPIO4/GPIO5 as on the C3: those are boot strapping pins on the C6.
@@ -18,14 +18,21 @@ substitutions:
 esphome:
   name: wuzhi-amp-zigbee
   friendly_name: Wuzhi Amp Zigbee
-  min_version: 2026.11.0
+  min_version: 2026.12.0
+  project:
+    name: deulfi.wuzhi-amp-c6-zigbee
+    # Raise this for every update: Zigbee2MQTT only installs a higher version.
+    version: "0.2.1"
   on_boot:
-    # Set the amp power as "Amp power after restart" says.
+    # Set the amp power as "Amp power after restart" says. If only the board has restarted, for
+    # example after an update, it stays as it was.
     priority: 200
     then:
       - lambda: |-
           int mode = (int) id(amp_power_after_restart).state;
-          bool on = mode == 1 ? true : mode == 2 ? false : id(amp_power_last);
+          auto reason = esp_reset_reason();
+          bool power_cut = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
+          bool on = power_cut && mode != 0 ? mode == 1 : id(amp_power_last);
           if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
           id(amp_power_booted) = true;
 
@@ -50,24 +57,14 @@ esp32:
 
 external_components:
   - source: ${component_source}
-    components: [wuzhi_amp]
+    components: [wuzhi_amp, zigbee_ota]
     refresh: 0s
 
 logger:
   level: DEBUG
 
 ota:
-  - platform: esphome
-    encryption:
-      key: !secret api_key
-
-# Off until "Wi-Fi for updates" is turned on, and off again after every restart.
-wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
-  enable_on_boot: false
-  # Without a connection, the board would restart and cut the amp's power.
-  reboot_timeout: 0s
+  - platform: zigbee_ota
 
 # End device, not a router: a router has to listen all the time, and BLE takes radio time.
 zigbee:
@@ -78,9 +75,6 @@ zigbee:
 esp32_ble_tracker:
   scan_parameters:
     active: true
-  # With Wi-Fi in the config, the search for the amp would otherwise use the radio all the time,
-  # also while Wi-Fi is off. Zigbee needs its share.
-  software_coexistence: false
 
 ble_client:
   - mac_address: "00:00:00:00:00:00"
@@ -91,10 +85,11 @@ wuzhi_amp:
 
 # ESPHome's Zigbee knows switches, numbers and sensors, but no selects or buttons: numbers and
 # switches stand in for them. zigbee2mqtt/wuzhi-amp.mjs turns them back into selects and buttons.
-# "report: force" also sends "unknown" and takes back a change that the amp couldn't make.
+# "report: force" also sends "unknown", takes back a change that the amp couldn't make, and sends
+# the current value after a restart of the board.
 # One fixed endpoint each, so adding an entity later doesn't renumber the others. Names and
 # behaviour as in wuzhi-amp.yaml; endpoint changes also go into that converter. The board's binding
-# table has 16 places; 13 are taken, one for each entity that reports.
+# table has 16 places; 12 are taken, one for each entity that reports.
 
 button:
   - platform: wuzhi_amp
@@ -112,14 +107,17 @@ button:
       internal: true
 
 switch:
-  # The pin stays high for as long as the amp is on.
+  # The pin stays high for as long as the amp is on, also while the board restarts by itself. After
+  # a power cut it starts off, because that state is only kept in RTC memory.
   - platform: gpio
     id: amp_power_relay
     internal: true
     pin:
       number: ${power_relay_pin}
       inverted: ${power_relay_inverted}
-    restore_mode: ALWAYS_OFF
+      hold_state: true
+    restore_state:
+      storage: rtc
     on_state:
       - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
   - platform: wuzhi_amp
@@ -129,6 +127,7 @@ switch:
       name: Amp power
       endpoint: 1
       cluster: on_off
+      report: force
       relay: amp_power_relay
     mute:
       name: Mute
@@ -183,17 +182,6 @@ switch:
       - button.press: amp_disconnect
       - delay: 1s
       - switch.turn_off: disconnect_switch
-  # To update without USB. "report: force" also reports that it is off after the restart.
-  - platform: template
-    name: Wi-Fi for updates
-    endpoint: 10
-    report: force
-    restore_mode: DISABLED
-    lambda: 'return !wifi::global_wifi_component->is_disabled();'
-    turn_on_action:
-      - wifi.enable:
-    turn_off_action:
-      - wifi.disable:
 
 number:
   - platform: wuzhi_amp
@@ -248,6 +236,8 @@ binary_sensor:
     connected:
       name: Amp connected
       endpoint: 21
+      report: force
+      trigger_on_initial_state: true  # or "off" isn't sent after a restart
     aux_cable:
       id: amp_aux_cable
       internal: true

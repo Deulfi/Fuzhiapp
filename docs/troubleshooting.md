@@ -44,4 +44,4 @@ Logs: in the Device Builder, the device's Logs button; on the command line, `esp
 | AUX priority gives up | The phone keeps pulling the amp to Bluetooth. After a minute it tries again. Disconnect phone audio helps. |
 | Amp starts on AUX though Bluetooth was used last | AUX priority is on. |
 | Amp starts a few seconds after you turn it on | After a power-off, the power stays off for 5 s: see [Amp power](configuration.md#amp-power-relay-and-button). |
-| Loud pop when the amp loses power | It was running. Turn it off with Amp power while Amp connected is on: the bridge then sends it to standby first. Pulling the plug, or a restart or update of the board, cuts the power without that. |
+| Loud pop when the amp loses power | It was running. Turn it off with Amp power while Amp connected is on: the bridge then sends it to standby first. Pulling the plug cuts the power without that. |

@@ -11,7 +11,7 @@ The simplest way: flash a finished file from the browser. No ESPHome install, no
 
 Both have all entities (see [configuration.md](configuration.md)). Neither contains a Wi-Fi password, key or amp address: Wi-Fi is set up after flashing, Home Assistant sets the key, and the amp is found by its name.
 
-The `ota.bin` files are for updates over Wi-Fi, not for the first flash.
+The `ota.bin` files are for updates over Wi-Fi, not for the first flash. The `c6-zigbee` files are for an [ESP32-C6 over Zigbee](c6-zigbee.md).
 
 ## You need
 
