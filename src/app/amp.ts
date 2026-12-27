@@ -55,8 +55,8 @@ export class Amp {
   gainBusy = false;
   /** Plain-language history for the settings sheet, newest first. */
   activity: ActivityEntry[] = [];
-  /** Disconnect the phone's audio when switching to AUX. */
-  dropPhoneOnAux = true;
+  /** Disconnect the phone's audio when switching to AUX. Going back to Bluetooth then takes until it has reconnected. */
+  dropPhoneOnAux = false;
   /**
    * AUX priority: while this app is connected, switch back to AUX whenever the amp moves to
    * Bluetooth or goes idle (and a cable is in). Picking Bluetooth in the app pauses it until AUX is picked again.
@@ -72,6 +72,8 @@ export class Amp {
    * end can't release another's.
    */
   private dropHolds = 0;
+  /** Counts source picks: a switch that still waits for the amp gives way to a newer one. */
+  private picks = 0;
   /** True while dropPhone runs (a second press is ignored). */
   private dropRunning = false;
   private recheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -260,6 +262,7 @@ export class Amp {
    * is sent; the amp then moves to AUX by itself (S8). That command does nothing while on AUX.
    */
   async setSource(source: 'bluetooth' | 'aux', dropPhone = this.dropPhoneOnAux): Promise<void> {
+    const pick = ++this.picks;
     if (this.state.source === source) return;
     const c = this.need();
     if (source === 'aux') {
@@ -275,6 +278,7 @@ export class Amp {
           } finally {
             this.dropHolds--;
           }
+          if (pick !== this.picks) return;
           this.log('The amp did not move to AUX after the phone was disconnected; switching directly', 'error');
         }
       }

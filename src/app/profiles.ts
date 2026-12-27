@@ -43,7 +43,7 @@ export interface Settings {
 }
 
 export function loadSettings(): Settings {
-  const d: Settings = { gainLimit: 40, dropPhoneOnAux: true, auxPriority: false };
+  const d: Settings = { gainLimit: 40, dropPhoneOnAux: false, auxPriority: false };
   const v = loadJson<Partial<Settings>>(SETTINGS_KEY);
   if (v) {
     if (typeof v.gainLimit === 'number' && v.gainLimit >= 0 && v.gainLimit <= 255) d.gainLimit = v.gainLimit;

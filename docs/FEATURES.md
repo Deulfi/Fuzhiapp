@@ -39,7 +39,7 @@ Marks:
 | Last source after a power-on | no | no | The amp always starts on Bluetooth. Bridge: AUX priority can switch it to AUX. PWA: a profile applied on connect can set the source |
 | AUX priority timing settings | yes | no | PWA: logger, Timing section. Bridge: fixed at the PWA defaults (2 s gap, 2.5 s re-check, 6 per minute) |
 | Disconnect phone audio | yes | yes | Opcode 06; only works while the amp is on Bluetooth |
-| Option: disconnect Bluetooth device when switching to AUX | yes | no | Applies only to the user's own switch, never to AUX priority. Bridge: press Disconnect phone audio, or a Home Assistant automation |
+| Option: disconnect Bluetooth device when switching to AUX | yes | no | Off by default: the device has to reconnect before Bluetooth plays again. Applies only to the user's own switch, never to AUX priority. Bridge: press Disconnect phone audio, or a Home Assistant automation |
 | Phone audio connected (status) | yes | yes | The amp doesn't say which device |
 | AUX cable plugged in (status) | yes | yes | SysInfo attribute 2, byte 0 bit 4 |
 

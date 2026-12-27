@@ -123,3 +123,8 @@ Replaces the quiet power-off and the last source of 2026-12-25.
 - Without a connection the last values stay only while the amp is off and for 30 s after a power-on or a lost connection; the real ones take about 10 s. Then, and at once after Disconnect, they are unknown. Kept for longer, they looked as if a change had worked.
 - Connect turns Auto-connect back on. Before, it held only one session: after Disconnect and Connect the bridge looked normal, but stayed without a connection after the next power-on. The web app's Disconnect also lasts only until Connect.
 - Zigbee: Source, AUX cable and Bluetooth audio are numbers on the board. ESPHome's switches and binary sensors can't be unknown over Zigbee, and a switch doesn't send a state it already has, so a pick that the amp didn't take stayed on display.
+
+## 2026-12-27 — Web app: the phone stays connected when switching to AUX
+- "Disconnect Bluetooth device when switching to AUX" is now off by default. With it on, Bluetooth plays only once the device has reconnected: 0.6 to 6.4 s in 20 of 21 tries with a Windows PC, once not within 30 s. With it off, the PC stayed connected and all 17 switches took 0.1 s.
+- A browser that has saved settings before keeps the old value, because the app can't tell a choice from the old default.
+- A switch to AUX that still waits for the amp gives way when the user picks a source again. Before, it could switch to AUX up to 2.5 s after the user had gone back to Bluetooth.

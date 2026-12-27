@@ -108,7 +108,7 @@ Payload is a list of TLVs `[len][type][data(len-1)]`. Useful types:
 |---|---|---|
 | 0 | protocol version | `[hi nibble].[lo nibble]` |
 | 1 | power-up info | `[battery][volume][max volume][flags]`; flags bit 0 = **volume sync supported** |
-| 2 | EDR address | 6 bytes + profile + status; status 1 while a phone or computer is connected for audio (tested) |
+| 2 | EDR address | 6 bytes + profile + status; status 1 while a phone or computer is connected for audio, but also from a switch to Bluetooth on, while the amp still looks for the last device. Nothing else in this reply or in GetSysInfo tells the two apart (tested) |
 | 3 | platform | an ASCII ID string on the ZK-502MT (tested); the SDK parses it like type 13 |
 | 13 | MTU | 2 B max receive MTU, 2 B max communication MTU |
 | 4 | function info | `BE32` bit mask (bit *n* = function *n*, see 6.1) + current function (tested) |

@@ -202,6 +202,31 @@ describe('changes that would do nothing are not sent', () => {
   });
 });
 
+describe('switching to AUX with a phone connected', () => {
+  afterEach(() => vi.useRealTimers());
+  const onBluetooth = () => {
+    const l = linkedAmp(undefined, () => targetInfo(5, true, FunctionId.Bluetooth)); // never leaves Bluetooth
+    l.a.state = { source: 'bluetooth', auxInserted: true, a2dp: true };
+    return l;
+  };
+  it('leaves the phone connected unless the option is on', async () => {
+    const { a, requests } = onBluetooth();
+    await a.setSource('aux');
+    expect(requests.map((r) => r.op)).toEqual([Op.Function]);
+  });
+  it('does not end on AUX when the user goes back to Bluetooth while the app waits for the amp to move', async () => {
+    vi.useFakeTimers();
+    const { a, requests } = onBluetooth();
+    a.dropPhoneOnAux = true;
+    const aux = a.setSource('aux');
+    await vi.advanceTimersByTimeAsync(1000);
+    await a.setSource('bluetooth');
+    await vi.advanceTimersByTimeAsync(5000);
+    await aux;
+    expect(requests.map((r) => r.op)).toEqual([Op.GetTargetInfo, Op.DisconnectClassic]);
+  });
+});
+
 describe('AUX priority', () => {
   afterEach(() => vi.useRealTimers());
   const switches = (a: Amp) => a.activity.filter((x) => x.text.startsWith('AUX priority: back to AUX')).length;
