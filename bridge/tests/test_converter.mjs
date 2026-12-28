@@ -1,5 +1,5 @@
-// Checks zigbee2mqtt/wuzhi-amp.mjs against wuzhi-amp-c6-zigbee.yaml: the same names on the same
-// endpoints and clusters, and every value gets to the board and back. How to run it: docs/development.md
+// Checks the converter against bridge/configs/wuzhi-amp-c6-zigbee.yaml: the same names on the same
+// endpoints and clusters, and every value gets to the board and back. How to run it: bridge/docs/development.md
 import assert from 'node:assert';
 import {readFileSync} from 'node:fs';
 import {addExternalDefinition, findByDevice} from 'zigbee-herdsman-converters';
@@ -10,7 +10,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 // Name -> endpoint and cluster on the board. Endpoint 1 (Amp power) uses the library's own on/off converter.
 const CLUSTERS = {switch: 'genBinaryOutput', number: 'genAnalogOutput', sensor: 'genAnalogInput', binary_sensor: 'genBinaryInput'};
 const board = new Map();
-for (const [, section, body] of read('wuzhi-amp-c6-zigbee.yaml').matchAll(/^(\w+):\n((?:[ #].*\n|\n)*)/gm)) {
+for (const [, section, body] of read('configs/wuzhi-amp-c6-zigbee.yaml').matchAll(/^(\w+):\n((?:[ #].*\n|\n)*)/gm)) {
     for (const [, name, id] of body.matchAll(/name: (.+)\n +endpoint: (\d+)/g)) {
         board.set(name, {id: Number(id), cluster: CLUSTERS[section]});
     }

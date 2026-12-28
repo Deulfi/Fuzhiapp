@@ -1,20 +1,24 @@
 # Public firmware for an ESP32-C3 Super Mini as a BLE bridge to a Wuzhi ZK-502MT amp.
 # No secrets: Wi-Fi is set up while flashing (web.esphome.io) or through the
 # "Wuzhi Amp Bridge Setup" hotspot, and Home Assistant sets the encryption key when it adopts
-# the device. The amp is found automatically. See README.md.
+# the device. The amp is found automatically. See bridge/README.md.
 #
 # Lean variant: Home Assistant only, no web page. wuzhi-amp-web.yaml adds the web page.
 
 substitutions:
   name: wuzhi-amp-bridge
   friendly_name: Wuzhi Amp Bridge
-  # Where the component comes from. To build the one in this folder instead, as CI does:
-  # esphome -s component_source ../components compile firmware/wuzhi-amp-lean.yaml
-  component_source: github://Deulfi/Fuzhiapp@esphome-bridge
+  # Where the component comes from. To build the one in bridge/components instead, as CI does:
+  # esphome -s component_source ../components compile wuzhi-amp-lean.yaml
+  component_source:
+    type: git
+    url: https://github.com/Deulfi/Fuzhiapp
+    ref: main
+    path: bridge/components
 
 packages:
-  # Amp power relay and button on GPIO4 and GPIO5 (optional hardware, see docs/configuration.md).
-  power_relay: !include ../packages/power-relay.yaml
+  # Amp power relay and button on GPIO4 and GPIO5 (optional hardware, see bridge/docs/configuration.md).
+  power_relay: !include power-relay.yaml
 
 esphome:
   name: ${name}
@@ -36,7 +40,7 @@ external_components:
 
 # Lets "Take control" in the ESPHome Device Builder turn this into an editable config.
 dashboard_import:
-  package_import_url: github://Deulfi/Fuzhiapp/firmware/wuzhi-amp-lean.yaml@esphome-bridge
+  package_import_url: github://Deulfi/Fuzhiapp/bridge/configs/wuzhi-amp-lean.yaml@main
   import_full_config: false
 
 logger:

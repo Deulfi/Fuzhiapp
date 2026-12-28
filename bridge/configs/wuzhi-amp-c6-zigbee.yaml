@@ -1,19 +1,23 @@
 # ESP32-C6 Super Mini as a Zigbee bridge to a Wuzhi ZK-502MT amp: Bluetooth LE to the amp,
-# Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi: updates come over Zigbee too. See docs/c6-zigbee.md.
+# Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi: updates come over Zigbee too. See bridge/docs/c6-zigbee.md.
 #
 # Runs on a C6 Super Mini, built with ESPHome 2026.12.2.
 
 substitutions:
   # Not GPIO4/GPIO5 as on the C3: those are boot strapping pins on the C6.
-  power_relay_pin: GPIO2         # relay or MOSFET driver, see docs/configuration.md
+  power_relay_pin: GPIO2         # relay or MOSFET driver, see bridge/docs/configuration.md
   power_relay_inverted: "false"  # "true" if a low pin switches the amp on
   power_button_pin: GPIO3
   # Touch module (TTP223, pin high while touched): INPUT_PULLDOWN and "false".
   # Push button to GND: INPUT_PULLUP and "true".
   power_button_mode: INPUT_PULLDOWN
   power_button_inverted: "false"
-  # Where the component comes from; CI builds the one in this folder (components).
-  component_source: github://Deulfi/Fuzhiapp@esphome-bridge
+  # Where the component comes from; CI builds the one in the checkout (../components).
+  component_source:
+    type: git
+    url: https://github.com/Deulfi/Fuzhiapp
+    ref: main
+    path: bridge/components
 
 esphome:
   name: wuzhi-amp-zigbee
@@ -89,7 +93,7 @@ wuzhi_amp:
   ble_client_id: amp_ble
 
 # ESPHome's Zigbee knows switches, numbers and sensors, but no selects or buttons: numbers and
-# switches stand in for them. zigbee2mqtt/wuzhi-amp.mjs turns them back into selects and buttons.
+# switches stand in for them. bridge/zigbee2mqtt/wuzhi-amp.mjs turns them back into selects and buttons.
 # "report: force" also sends "unknown", takes back a change that the amp couldn't make, and sends
 # the current value after a restart of the board.
 # One fixed endpoint each, so adding an entity later doesn't renumber the others. Names and

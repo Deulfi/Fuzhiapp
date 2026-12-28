@@ -1,20 +1,20 @@
 # ESPHome config for an ESP32 as a BLE bridge to a Wuzhi ZK-502MT amp. Tested on an ESP32-C3
-# Super Mini. Other boards: docs/configuration.md, "Other ESP32 boards".
-# How to flash it: docs/install-command-line.md
+# Super Mini. Other boards: bridge/docs/configuration.md, "Other ESP32 boards".
+# How to flash it: bridge/docs/install-command-line.md
 #
 # Put these in secrets.yaml next to this file (never commit it):
 #   wifi_ssid: "..."
 #   wifi_password: "..."
-#   api_key: "..."          # 32 random bytes in base64, see docs/install-command-line.md
+#   api_key: "..."          # 32 random bytes in base64, see bridge/docs/install-command-line.md
 
 substitutions:
   # The chip on your board: esp32c3, esp32s3, esp32c5, esp32c6, esp32c61 or esp32 (the original).
   chip: esp32c3
 
 # Relay for the amp's power, and a push button for it (optional hardware). Uses GPIO4 and GPIO5
-# unless you change them: see docs/configuration.md, "Amp power relay and button".
+# unless you change them: see bridge/docs/configuration.md, "Amp power relay and button".
 #packages:
-#  power_relay: !include packages/power-relay.yaml
+#  power_relay: !include power-relay.yaml
 
 esphome:
   name: wuzhi-amp
@@ -30,12 +30,12 @@ external_components:
   #   - source:
   #       type: git
   #       url: https://github.com/Deulfi/Fuzhiapp
-  #       ref: esphome-bridge
-  #       path: components
+  #       ref: main
+  #       path: bridge/components
   #     components: [wuzhi_amp]
   - source:
       type: local
-      path: components
+      path: ../components
     components: [wuzhi_amp]
 
 logger:

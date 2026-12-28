@@ -6,10 +6,13 @@ name: ESPHome firmware
 
 on:
   push:
-    branches: [esphome-bridge]
+    branches: [main]
+    # Tags release whatever they contain: GitHub ignores the paths for them.
     tags: ["esphome-v*"]
+    paths: ["bridge/**", ".github/workflows/esphome-firmware.yml"]
   pull_request:
-    branches: [esphome-bridge]
+    branches: [main]
+    paths: ["bridge/**", ".github/workflows/esphome-firmware.yml"]
   workflow_dispatch:
 
 jobs:
@@ -19,16 +22,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Protocol tests
         run: |
-          g++ -std=c++17 -Wall -Wextra -Icomponents/wuzhi_amp tests/test_protocol.cpp \
-            components/wuzhi_amp/wuzhi_protocol.cpp -o tests/test_protocol
-          tests/test_protocol
+          g++ -std=c++17 -Wall -Wextra -Ibridge/components/wuzhi_amp bridge/tests/test_protocol.cpp \
+            bridge/components/wuzhi_amp/wuzhi_protocol.cpp -o bridge/tests/test_protocol
+          bridge/tests/test_protocol
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Zigbee2MQTT converter test
         run: |
-          npm install --no-save --prefix . zigbee-herdsman-converters
-          node tests/test_converter.mjs
+          npm install --no-save --prefix bridge zigbee-herdsman-converters
+          node bridge/tests/test_converter.mjs
 
   build:
     runs-on: ubuntu-latest
@@ -41,7 +44,7 @@ jobs:
       - id: esphome
         uses: esphome/build-action@v8.1.0
         with:
-          yaml-file: firmware/wuzhi-amp-${{ matrix.variant }}.yaml
+          yaml-file: bridge/configs/wuzhi-amp-${{ matrix.variant }}.yaml
           # The component from this checkout, not the one on GitHub.
           substitutions: component_source=../components
       - name: Name files by variant
@@ -63,19 +66,19 @@ jobs:
       - id: esphome
         uses: esphome/build-action@v8.1.0
         with:
-          yaml-file: wuzhi-amp-c6-zigbee.yaml
+          yaml-file: bridge/configs/wuzhi-amp-c6-zigbee.yaml
           # The components from this checkout, not the ones on GitHub.
-          substitutions: component_source=components
+          substitutions: component_source=../components
       - name: Update file, and the list for Zigbee2MQTT
         run: |
           mkdir -p out
           cp "${{ steps.esphome.outputs.name }}"/*.factory.bin out/wuzhi-amp-c6-zigbee-factory.bin
           cp "${{ steps.esphome.outputs.name }}"/*.ota.bin firmware.bin
-          python3 tools/zigbee_update_file.py firmware.bin out/wuzhi-amp-c6-zigbee.ota \
+          python3 bridge/tools/zigbee_update_file.py firmware.bin out/wuzhi-amp-c6-zigbee.ota \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/wuzhi-amp-c6-zigbee.ota" \
             out/zigbee-updates.json
-          g++ -std=c++17 -Wall -Wextra -Icomponents/zigbee_ota tests/test_zigbee_update.cpp -o tests/test_zigbee_update
-          tests/test_zigbee_update firmware.bin out/wuzhi-amp-c6-zigbee.ota
+          g++ -std=c++17 -Wall -Wextra -Ibridge/components/zigbee_ota bridge/tests/test_zigbee_update.cpp -o bridge/tests/test_zigbee_update
+          bridge/tests/test_zigbee_update firmware.bin out/wuzhi-amp-c6-zigbee.ota
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
@@ -94,10 +97,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Throwaway secrets
-        run: sed "s|REPLACE_WITH_BASE64_KEY|$(openssl rand -base64 32)|" secrets.example.yaml > secrets.yaml
+        run: sed "s|REPLACE_WITH_BASE64_KEY|$(openssl rand -base64 32)|" bridge/configs/secrets.example.yaml > bridge/configs/secrets.yaml
       - uses: esphome/build-action@v8.1.0
         with:
-          yaml-file: ${{ matrix.config }}
+          yaml-file: bridge/configs/${{ matrix.config }}
           substitutions: ${{ matrix.substitutions }}
 
   release:

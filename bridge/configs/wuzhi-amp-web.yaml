@@ -11,7 +11,7 @@ esphome:
     version: "0.2.3"
 
 dashboard_import:
-  package_import_url: github://Deulfi/Fuzhiapp/firmware/wuzhi-amp-web.yaml@esphome-bridge
+  package_import_url: github://Deulfi/Fuzhiapp/bridge/configs/wuzhi-amp-web.yaml@main
   import_full_config: false
 
 web_server:

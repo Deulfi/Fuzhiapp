@@ -1,5 +1,5 @@
 # Optional hardware: a relay that switches the amp's power, and a push button or touch module
-# that toggles it. How to include it, and the wiring: docs/configuration.md, "Amp power relay
+# that toggles it. How to include it, and the wiring: bridge/docs/configuration.md, "Amp power relay
 # and button".
 #
 # This takes two pins, and the relay pin goes high after the first boot. Leave it out if you
