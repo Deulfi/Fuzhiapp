@@ -13,3 +13,13 @@ docs/firmware_cleanroom_report.md
 
 # personal issue list, not tracked
 ISSUES.MD
+
+# ESP32 bridge: Wi-Fi and API secrets, the amp address
+secrets.yaml
+# ESPHome build output, and the ignore file it writes next to a config
+.esphome/
+bridge/configs/.gitignore
+# host test binaries
+bridge/tests/test_protocol
+bridge/tests/test_zigbee_update
+bridge/tests/*.exe
