@@ -1,0 +1,29 @@
+# Public firmware for an ESP32-C6 Super Mini as a BLE bridge to a Wuzhi ZK-502MT amp, over Wi-Fi.
+# Everything that doesn't depend on the chip is in wifi.yaml.
+
+substitutions:
+  # Pins, wiring and the lists as in wuzhi-amp-c6-zigbee.yaml, so a board can change versions.
+  power_relay_pin: GPIO2
+  power_button_pin: GPIO3
+  power_button_mode: INPUT_PULLDOWN
+  power_button_inverted: "false"
+  relay_pins: [None, GPIO0, GPIO1, GPIO2, GPIO3, GPIO7, GPIO14]
+  button_pins: [None, GPIO0, GPIO1, GPIO2, GPIO3, GPIO6, GPIO7, GPIO14, GPIO18, GPIO19, GPIO20, GPIO21, GPIO22, GPIO23]
+
+packages:
+  wifi: !include wifi.yaml
+
+esphome:
+  project:
+    name: deulfi.wuzhi-amp-bridge-c6
+
+esp32:
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+# Lets "Take control" in the ESPHome Device Builder turn this into an editable config.
+dashboard_import:
+  package_import_url: github://Deulfi/Fuzhiapp/bridge/configs/wuzhi-amp-c6-wifi.yaml@main
+  import_full_config: false

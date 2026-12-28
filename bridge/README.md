@@ -9,9 +9,10 @@ You can control the source, gain, mute, equalizer and beep volume, keep the amp 
 | Version | Board | Connects to | File for the first flash |
 |---|---|---|---|
 | Wi-Fi | ESP32-C3 | Home Assistant, or just your browser | `wuzhi-amp-c3-wifi-factory.bin` |
+| Wi-Fi | ESP32-C6 | Home Assistant, or just your browser | `wuzhi-amp-c6-wifi-factory.bin` |
 | Zigbee | ESP32-C6 | Zigbee2MQTT (ZHA not tested) | `wuzhi-amp-c6-zigbee-factory.bin` |
 
-If you don't know which one to take, take the first. The boards tested are the cheap "Super Mini" ones. For another ESP32, or to change the firmware, [build it yourself](docs/build.md).
+If you don't know which one to take, take the first. The boards tested are the cheap "Super Mini" ones. The ESP32-C6 over Wi-Fi hasn't been tried with an amp yet. For another ESP32, or to change the firmware, [build it yourself](docs/build.md).
 
 ## Install
 
@@ -43,7 +44,7 @@ If something doesn't work, see [troubleshooting](docs/troubleshooting.md).
 
 An update or restart of the board leaves the amp playing as it was. Update from version 0.1.0 with the amp turned off, because that version cuts its power for a moment.
 
-- **Wi-Fi:** open the control page, scroll to "OTA Update" and upload `wuzhi-amp-c3-wifi-ota.bin` from the new release.
+- **Wi-Fi:** open the control page, scroll to "OTA Update" and upload the `ota.bin` file for your board from the new release: `wuzhi-amp-c3-wifi-ota.bin` or `wuzhi-amp-c6-wifi-ota.bin`.
 - **Zigbee:** through Zigbee2MQTT, see [Update over Zigbee](docs/zigbee.md#update-over-zigbee).
 - **Any version, over USB:** repeat steps 1 to 3 of the installation with the new `factory.bin`. A Wi-Fi board keeps its network and the amp.
 - **With the ESPHome Device Builder:** "Take control" of the discovered board turns it into a config of your own that updates over Wi-Fi.

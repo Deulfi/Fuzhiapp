@@ -1,19 +1,7 @@
-# Public firmware for an ESP32-C3 Super Mini as a BLE bridge to a Wuzhi ZK-502MT amp.
-# No secrets: Wi-Fi is set up while flashing (web.esphome.io) or through the
-# "Wuzhi Amp Bridge Setup" hotspot, and Home Assistant sets the encryption key when it adopts
-# the device. The amp is found automatically. The control page on the board
-# (http://wuzhi-amp-bridge-xxxxxx.local) works without Home Assistant. See bridge/README.md.
+# Public firmware for an ESP32-C3 Super Mini as a BLE bridge to a Wuzhi ZK-502MT amp, over Wi-Fi.
+# Everything that doesn't depend on the chip is in wifi.yaml.
 
 substitutions:
-  name: wuzhi-amp-bridge
-  friendly_name: Wuzhi Amp Bridge
-  # Where the component comes from. To build the one in bridge/components instead, as CI does:
-  # esphome -s component_source ../components compile wuzhi-amp-c3-wifi.yaml
-  component_source:
-    type: git
-    url: https://github.com/Deulfi/Fuzhiapp
-    ref: main
-    path: bridge/components
   # The pins to choose from later. Never a strapping (2, 8, 9), flash (11-17), USB (18, 19) or
   # serial port pin (20, 21): those carry a level while the chip starts.
   # The board stores the position in the list, so only ever add pins at the end.
@@ -21,172 +9,18 @@ substitutions:
   button_pins: ${relay_pins}
 
 packages:
-  # Amp power relay and button on GPIO4 and GPIO5 (optional hardware, see bridge/docs/power.md).
-  power_relay: !include power-relay.yaml
-  # Other pins without a new build.
-  pin_settings: !include pin-settings.yaml
+  wifi: !include wifi.yaml
 
 esphome:
-  name: ${name}
-  friendly_name: ${friendly_name}
-  # Each board gets its own name (wuzhi-amp-a1b2c3), so several can coexist.
-  name_add_mac_suffix: true
   project:
     name: deulfi.wuzhi-amp-bridge
-    version: "0.2.3"
-  on_boot:
-    # After the web server has started (priority 249), before Wi-Fi connects.
-    - priority: 200
-      then:
-        - lambda: 'if (!id(control_page).state) web_server_base::global_web_server_base->deinit();'
 
 esp32:
   board: esp32-c3-devkitm-1
   framework:
     type: esp-idf
 
-external_components:
-  - source: ${component_source}
-    components: [wuzhi_amp]
-
 # Lets "Take control" in the ESPHome Device Builder turn this into an editable config.
 dashboard_import:
   package_import_url: github://Deulfi/Fuzhiapp/bridge/configs/wuzhi-amp-c3-wifi.yaml@main
   import_full_config: false
-
-logger:
-  level: INFO
-
-api:
-  # No key here: Home Assistant provisions one when it adopts the device.
-  encryption: {}
-  # Without this, the board restarts every 15 minutes while Home Assistant isn't connected.
-  reboot_timeout: 0s
-
-ota:
-  # No encryption block: with a runtime-provisioned api key ESPHome uses that key for OTA
-  # once Home Assistant has set it, and an explicit block would need a fixed key here.
-  - platform: esphome
-
-wifi:
-  ap:
-    ssid: "Wuzhi Amp Bridge Setup"
-
-captive_portal:
-
-improv_serial:
-
-web_server:
-  port: 80
-  version: 3
-
-esp32_ble_tracker:
-  scan_parameters:
-    active: true
-
-ble_client:
-  # 00:00:00:00:00:00 = adopt the first amp named "wuzhi..." and remember it.
-  - mac_address: "00:00:00:00:00:00"
-    id: amp_ble
-
-wuzhi_amp:
-  ble_client_id: amp_ble
-
-number:
-  - platform: wuzhi_amp
-    gain:
-      name: Gain
-      max_gain: 40
-    beep_volume:
-      name: Beep volume
-    eq_31:
-      name: EQ 31 Hz
-    eq_63:
-      name: EQ 63 Hz
-    eq_125:
-      name: EQ 125 Hz
-    eq_250:
-      name: EQ 250 Hz
-    eq_500:
-      name: EQ 500 Hz
-    eq_1k:
-      name: EQ 1 kHz
-    eq_2k:
-      name: EQ 2 kHz
-    eq_4k:
-      name: EQ 4 kHz
-    eq_8k:
-      name: EQ 8 kHz
-    eq_16k:
-      name: EQ 16 kHz
-
-select:
-  - platform: wuzhi_amp
-    source:
-      name: Source
-    eq:
-      name: EQ
-
-binary_sensor:
-  - platform: wuzhi_amp
-    aux_cable:
-      name: AUX cable
-    bluetooth_audio:
-      name: Bluetooth audio
-    connected:
-      name: Amp connected
-
-switch:
-  # Off: no page and no firmware upload over the network, also after a restart. During setup the
-  # actions only store the state; on_boot then stops the web server.
-  - platform: template
-    id: control_page
-    name: Control page
-    icon: mdi:web
-    entity_category: config
-    restore_mode: RESTORE_DEFAULT_ON
-    turn_on_action:
-      - lambda: |-
-          if (App.is_setup_complete() && !id(control_page).state) web_server_base::global_web_server_base->init();
-          id(control_page).publish_state(true);
-    turn_off_action:
-      - lambda: |-
-          if (App.is_setup_complete() && id(control_page).state) {
-            if (!api::global_api_server->is_connected()) {
-              ESP_LOGW("page", "Control page stays on: only Home Assistant could turn it on again, and it isn't connected");
-              return;
-            }
-            web_server_base::global_web_server_base->deinit();
-          }
-          id(control_page).publish_state(false);
-  - platform: wuzhi_amp
-    aux_priority:
-      name: AUX priority
-    mute:
-      name: Mute
-    auto_connect:
-      name: Auto-connect
-
-button:
-  - platform: wuzhi_amp
-    beep:
-      name: Beep
-    forget_amp:
-      name: Forget amp
-    disconnect_phone:
-      name: Disconnect phone audio
-    connect:
-      name: Connect
-    disconnect:
-      name: Disconnect
-    gain_up:
-      name: Gain up
-    gain_down:
-      name: Gain down
-
-text_sensor:
-  - platform: wuzhi_amp
-    firmware_version:
-      name: Amp firmware
-    protocol_version:
-      name: Amp protocol
