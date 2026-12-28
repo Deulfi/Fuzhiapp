@@ -172,4 +172,6 @@ web_server:
   version: 3
 ```
 
+If you use the bridge without Home Assistant, also add `reboot_timeout: 0s` under `api:`. Otherwise the board restarts every 15 minutes.
+
 In configs from before version 0.2.1, move `beep:` from `switch:` to `button:` and replace `power_switch` with `amp_power`; `power_switch` still works, but cuts the power without standby.
