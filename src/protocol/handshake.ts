@@ -7,7 +7,7 @@
  *   4. dev  → host  00 || R_dev           host answers 01 || E1(R_dev)
  *   5. dev  → host  02 "pass"             authenticated
  *
- * Without steps 4–5 the ZK-502MT ignores every command (OPEN_QUESTIONS T4). Incoming messages are
+ * Without steps 4–5 the ZK-502MT ignores every command (tested). Incoming messages are
  * matched by type, so the order of the device's messages does not matter.
  */
 import { AUTH_PASS, AuthMsg, authChallenge, authResponse, isAuthPass } from './auth';

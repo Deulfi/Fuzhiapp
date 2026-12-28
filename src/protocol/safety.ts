@@ -71,14 +71,14 @@ function capProblem(what: string, vol: number, cap: number | null): string | nul
 
 /** Wuzhi `AA len cmd data 55` frames inside opcode 0xFF (docs/PROTOCOL.md §7, §12.2). */
 function checkCustom(payload: Uint8Array, cap: number | null): Verdict {
-  // 7-band L/R EQ read (SDK_EXTRAS.md §7); its Set form has another length and gets the 'write' below.
+  // 7-band L/R EQ read (§10); its Set form has another length and gets the 'write' below.
   if (payload.length === 4 && payload[0] === 0x00 && payload[1] === 0x01 && payload[2] === 0x00 && payload[3] === 0x00) return ALLOW;
   const w = splitWuzhi(payload);
   if (!w) return { action: 'write', reason: 'custom opcode 0xFF with an unknown payload' };
   if (w.data.length === 0 && WUZHI_READS.includes(w.cmd)) return ALLOW;
   switch (w.cmd) {
     case WuzhiCmd.BeepSet: {
-      // Beep volume uses the same 0–30 scale and plays at once (OPEN_QUESTIONS A6), so it gets the same cap.
+      // Beep volume uses the same 0–30 scale and plays at once (§12.2), so it gets the same cap.
       if (w.data.length !== 2) return { action: 'block', reason: 'beep setting with unexpected length' };
       const vol = w.data[1]!;
       const problem = capProblem('beep volume', vol, cap);

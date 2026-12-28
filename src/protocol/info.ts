@@ -1,7 +1,7 @@
 /**
  * Parsers for GetTargetInfo (0x03) and GetSysInfo (0x07) payloads.
  * Each field notes where its meaning comes from: a tag from docs/PROTOCOL.md, or "obs" = observed on
- * a ZK-502MT (docs/OPEN_QUESTIONS.md). Unknown TLVs are kept raw.
+ * a ZK-502MT. Unknown TLVs are kept raw.
  */
 
 export interface Tlv {
@@ -47,7 +47,7 @@ export const functionName = (f: number) => FUNCTION_NAMES[f] ?? `function 0x${f.
 export interface TargetInfo {
   /** type 0 [D, obs "2.1"] */
   protocolVersion?: string;
-  /** type 1 [D]: battery, volume, max volume, flags. Flags meaning unclear on this amp (C3). */
+  /** type 1 [D]: battery, volume, max volume, flags. Flags meaning unclear on this amp (§5). */
   power?: { battery: number; volume: number; maxVolume: number; flags: number };
   /** type 2 [D]: last byte 1 while A2DP connected (obs) */
   edr?: { profile: number; status: number };
@@ -72,7 +72,7 @@ export function parseTargetInfo(payload: Uint8Array): TargetInfo {
   return info;
 }
 
-/** EQ mode names, tested on the ZK-502MT (OPEN_QUESTIONS S7). */
+/** EQ mode names, tested on the ZK-502MT (§6.3). */
 export const EQ_NAMES = ['Normal', 'Rock', 'Pop', 'Classical', 'Jazz', 'Country', 'User'] as const;
 export const eqName = (mode: number) => EQ_NAMES[mode] ?? `mode ${mode}`;
 

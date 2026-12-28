@@ -14,14 +14,14 @@ export const FLAG_EXPECT_RESPONSE = 0x40;
 
 export const Op = {
   GetTargetInfo: 0x03,
-  /** Disconnect the phone's audio link, no params. Only works while the amp is on Bluetooth (OPEN_QUESTIONS S8). */
+  /** Disconnect the phone's audio link, no params. Only works while the amp is on Bluetooth (§8.3). */
   DisconnectClassic: 0x06,
   GetSysInfo: 0x07,
   SetSysInfo: 0x08,
   /** amp → host: SysInfo changed, same payload layout as a GetSysInfo reply (§12.1) */
   SysInfoPush: 0x09,
   Function: 0x0e,
-  /** One param byte 0. Inside the OTA opcode range; does nothing on the ZK-502MT (OPEN_QUESTIONS A8). */
+  /** One param byte 0. Inside the OTA opcode range; does nothing on the ZK-502MT (§9.2). */
   Reboot: 0xe7,
   Custom: 0xff,
 } as const;
