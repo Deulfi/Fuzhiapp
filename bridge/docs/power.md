@@ -16,13 +16,13 @@ Optional hardware: a relay or MOSFET that switches the amp's supply, and a push 
 
 ### Other pins or parts
 
-In the ready-made Wi-Fi version you can change this on the control page, or in Home Assistant after enabling the entities. For the Zigbee version, [build the firmware yourself](zigbee.md#build-it-yourself).
+In the ready-made firmware you can change this in Home Assistant after enabling the entities, on the control page, or in Zigbee2MQTT. ZHA shows [numbers instead of names](zigbee.md#entities).
 
 1. Set what differs: **Relay pin**, **Relay on at** (High or Low), **Button pin**, **Button type**. Pick None for a pin you don't use.
 2. Press **Apply pins**. The amp turns off and the board restarts.
 3. Turn Amp power on again. With None as the relay pin, that isn't needed.
 
-The list only has pins that are safe on the ESP32-C3. The settings survive updates. If you go back to version 0.2.3 or older, the relay is on GPIO4 again, so check the wiring first.
+The lists only have pins that are safe on the board's chip. The settings survive updates. If you go back to version 0.2.3 or older, the relay and button are on the pins in the table again, so check the wiring first.
 
 ### MOSFET instead of a relay
 

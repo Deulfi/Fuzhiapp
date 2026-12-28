@@ -74,18 +74,33 @@ for (const expose of exposes) {
 }
 
 // Option order as on the board.
+const optionsOf = (label) => exposes.find((x) => x.label === label).values;
 for (const [label, list] of [['Source', 'SOURCE_OPTIONS'], ['EQ', 'EQ_OPTIONS']]) {
     const options = JSON.parse(read('components/wuzhi_amp/select.py').match(new RegExp(`^${list} = (\\[.+\\])`, 'm'))[1]);
-    assert.deepEqual(exposes.find((x) => x.label === label).values, options);
+    assert.deepEqual(optionsOf(label), options);
+}
+const list = (text) => text.split(', ');
+for (const [label, name] of [['Relay pin', 'relay_pins'], ['Button pin', 'button_pins']]) {
+    assert.deepEqual(optionsOf(label), list(read('configs/wuzhi-amp-c6-zigbee.yaml').match(new RegExp(`^  ${name}: \\[(.+)\\]`, 'm'))[1]));
+}
+for (const label of ['Relay on at', 'Button type']) {
+    assert.deepEqual(optionsOf(label), list(read('configs/pin-settings.yaml').match(new RegExp(`name: ${label}\n(?:    .+\n)*?    options: \\[(.+)\\]`))[1]));
 }
 
-// Pairing: reporting and a first read for everything that has a value.
+// Pairing: a first read for everything that has a value, and reporting for all but the pin settings.
+// The board's binding table has 16 places.
+const SETTINGS = ['Relay pin', 'Relay on at', 'Button pin', 'Button type'];
 for (const endpoint of device.endpoints) endpoint.calls = [];
 await definition.configure(device, new Endpoint(1), definition);
 for (const expose of exposes) {
     const {id, cluster} = board.get(expose.label);
-    const calls = expose.values?.length === 1 ? [] : ['bind', 'report', 'read'].map((call) => [call, cluster]);
-    assert.deepEqual(device.getEndpoint(id).calls, calls, expose.label);
+    const calls = expose.values?.length === 1 ? [] : SETTINGS.includes(expose.label) ? ['read'] : ['bind', 'report', 'read'];
+    assert.deepEqual(device.getEndpoint(id).calls, calls.map((call) => [call, cluster]), expose.label);
 }
+assert.ok(device.endpoints.flatMap((x) => x.calls).filter(([call]) => call === 'bind').length <= 16);
+
+// A board with an older version, without the pin settings, can still be set up.
+device.endpoints = device.endpoints.filter((x) => ![10, 15, 16, 17, 18].includes(x.ID));
+await definition.configure(device, new Endpoint(1), definition);
 
 console.log(`Converter OK: ${exposes.length + 1} entities`);

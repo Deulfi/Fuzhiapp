@@ -71,7 +71,7 @@ Paths here are from `bridge/`, except the workflow's.
 | `configs/wuzhi-amp-c3-wifi.yaml` | Config of the public ESP32-C3 firmware over Wi-Fi. |
 | `configs/wuzhi-amp.yaml` | Example config for any chip, using the local component. |
 | `configs/power-relay.yaml` | Amp power relay and button (optional hardware), included by the configs. |
-| `configs/pin-settings.yaml` | Relay and button pins that can be changed while running, for the public firmware. |
+| `configs/pin-settings.yaml` | Relay and button pins that can be changed while running, for the public firmware. Each config has its own list of pins. |
 | `configs/wuzhi-amp-c6-zigbee.yaml` | Config of the ESP32-C6 firmware over Zigbee, also of the public file. |
 | `zigbee2mqtt/wuzhi-amp.mjs` | Zigbee2MQTT converter for that config: real buttons and selects, as on the Wi-Fi bridge. |
 | `tests/test_converter.mjs` | Checks the converter against the Zigbee config. |

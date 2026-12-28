@@ -14,6 +14,11 @@ substitutions:
     url: https://github.com/Deulfi/Fuzhiapp
     ref: main
     path: bridge/components
+  # The pins to choose from later. Never a strapping (2, 8, 9), flash (11-17), USB (18, 19) or
+  # serial port pin (20, 21): those carry a level while the chip starts.
+  # The board stores the position in the list, so only ever add pins at the end.
+  relay_pins: [None, GPIO0, GPIO1, GPIO3, GPIO4, GPIO5, GPIO6, GPIO7, GPIO10]
+  button_pins: ${relay_pins}
 
 packages:
   # Amp power relay and button on GPIO4 and GPIO5 (optional hardware, see bridge/docs/power.md).

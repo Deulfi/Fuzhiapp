@@ -1,14 +1,9 @@
 # Lets the ready-made firmware change the relay and button pins without a new build. What the user
 # has never set stays as in the config. Needs these IDs there: the relay's pin amp_power_relay_pin,
 # the button's pin amp_power_button_pin, and amp_power, amp_power_relay and amp_power_last.
+# Also the substitutions relay_pins and button_pins, the pins to choose from. They have no default
+# here, because ESPHome would add a config's own list to it instead of replacing it.
 # In your own build, set the pins in the YAML instead: bridge/docs/build.md, "Relay and button".
-
-substitutions:
-  # The pins to choose from, for an ESP32-C3. Never a strapping (2, 8, 9), flash (11-17),
-  # USB (18, 19) or serial port pin (20, 21): those carry a level while the chip starts.
-  # The board stores the position in the list, so only ever add pins at the end.
-  relay_pins: [None, GPIO0, GPIO1, GPIO3, GPIO4, GPIO5, GPIO6, GPIO7, GPIO10]
-  button_pins: ${relay_pins}
 
 esphome:
   on_boot:
