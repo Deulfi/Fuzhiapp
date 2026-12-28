@@ -320,7 +320,7 @@ function exportText(): string {
   return `${scrub(text, [...privateTlvs.values()]).replace(pin, '$1 xx xx xx xx')}\n(Bluetooth address, ID string and pairing code redacted.)`;
 }
 
-// ---------- SDK probes (docs/SDK_EXTRAS.md §2), all read-only ----------
+// ---------- SDK probes (docs/PROTOCOL.md §9.1), all read-only ----------
 interface Probe {
   name: string;
   opcode: number;
@@ -568,7 +568,7 @@ function renderSources(fns: number[]) {
 
 /**
  * Send a Wuzhi `AA … 55` command (opcode 0xFF) without waiting for a response frame: the amp
- * answers these with a pushed 0xFF frame (§12.2), shown as a PUSH line. If a response frame does
+ * answers these with a pushed 0xFF frame (§7), shown as a PUSH line. If a response frame does
  * come, it shows as an unmatched DEC line. Returns false if the send failed.
  */
 async function sendWuzhi(payload: Uint8Array): Promise<boolean> {

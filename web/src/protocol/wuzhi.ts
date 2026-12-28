@@ -1,5 +1,5 @@
 /**
- * Wuzhi commands (docs/PROTOCOL.md §12.2, §12.4; test results in OPEN_QUESTIONS.md). They travel
+ * Wuzhi commands (docs/PROTOCOL.md §12.2–12.4). They travel
  * inside opcode 0xFF as `AA len cmd data… 55`, the same frame as the DSP commands (§7).
  * Replies come back as pushed 0xFF commands in the same format.
  */
@@ -10,7 +10,7 @@ export const WuzhiCmd = {
   ModelQuery: 0x01,
   BeepSet: 0x02,
   PairingSet: 0x03,
-  /** standby: no source switching until a power cycle (OPEN_QUESTIONS A5) */
+  /** standby: no source switching until a power cycle (§12.3) */
   SleepOrOff: 0x04,
   BtName: 0x05,
   LedSet: 0x0a,
@@ -26,7 +26,7 @@ export const WuzhiCmd = {
   /** `AA 01 19 55` → `AA 02 19 v 55` product volume, the same value as the gain (tested, §12.4) */
   VolumeRead: 0x19,
   DspReadInfo: 0x1f,
-  /** `AA 02 08 n 55`: source select used by the vendor app, n = 1 BT, 2 USB, 3 AUX, 4 sound card [D §12.4] */
+  /** `AA 02 08 n 55`: source select used by the vendor app, n = 1 BT, 2 USB, 3 AUX, 4 sound card [D §8.1] */
   SourceSelect: 0x08,
   /** amp → host: source changed, data 01 = BT, 03 = AUX, 05 = idle (no source) [obs] */
   SourcePush: 0x21,
@@ -66,7 +66,7 @@ export function pairingSet(enabled: boolean, code: string): Uint8Array {
   return dspFrame(WuzhiCmd.PairingSet, Uint8Array.of(enabled ? 1 : 0, ...Array.from(code, (c) => c.charCodeAt(0))));
 }
 
-/** n: 1 Bluetooth, 2 USB, 3 AUX (§12.4). */
+/** n: 1 Bluetooth, 2 USB, 3 AUX (§8.1). */
 export const sourceSelect = (n: 1 | 2 | 3) => dspFrame(WuzhiCmd.SourceSelect, Uint8Array.of(n));
 
 const SOURCE_STATE: Record<number, string> = { 1: 'Bluetooth', 3: 'AUX', 5: 'idle (no source)' };
@@ -78,7 +78,7 @@ export function btNameFrame(name: string): Uint8Array {
 }
 
 export interface ModelReply {
-  /** 3 ASCII digits, e.g. "002" on the ZK-502MT. The vendor app picks its control set from it (§12.4). */
+  /** 3 ASCII digits, e.g. "002" on the ZK-502MT. The vendor app picks its control set from it (§10). */
   productCode: string;
   field2: string;
   field3: string;

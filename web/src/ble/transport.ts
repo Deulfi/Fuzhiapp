@@ -1,7 +1,7 @@
 /**
  * Web Bluetooth transport for the RCSP service (docs/PROTOCOL.md §2).
  * - Writes are serialized and split into `chunkSize` pieces (Web Bluetooth cannot request
- *   an MTU, so 20 bytes is the safe default; see OPEN_QUESTIONS T3).
+ *   an MTU, so 20 bytes is the safe default; see §2.1).
  * - Every outgoing write goes through the caller-supplied `guard` first.
  */
 import type { Link } from '../protocol/handshake';

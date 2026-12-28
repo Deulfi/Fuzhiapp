@@ -1,6 +1,6 @@
 /**
  * Amp controller: connection, auth, live state and the commands the app uses.
- * Everything here is confirmed on a ZK-502MT (see docs/OPEN_QUESTIONS.md) unless marked.
+ * Everything here is confirmed on a ZK-502MT (see docs/PROTOCOL.md) unless marked.
  */
 import { BLUETOOTH_OFF, bluetoothState, BleTransport, knownDevice, pickDevice, rememberDevice } from '../ble/transport';
 import { RcspClient } from '../protocol/client';
@@ -259,7 +259,7 @@ export class Amp {
   /**
    * Does nothing if the amp is already on that source (re-selecting it pauses playback).
    * AUX with `dropPhone` while on Bluetooth with a phone connected: only "disconnect classic BT"
-   * is sent; the amp then moves to AUX by itself (S8). That command does nothing while on AUX.
+   * is sent; the amp then moves to AUX by itself (§8.3). That command does nothing while on AUX.
    */
   async setSource(source: 'bluetooth' | 'aux', dropPhone = this.dropPhoneOnAux): Promise<void> {
     const pick = ++this.picks;
@@ -528,7 +528,7 @@ export class Amp {
     await this.wuzhiSend(wuzhiRead(WuzhiCmd.BeepRead), WuzhiCmd.BeepRead);
   }
 
-  /** The amp acknowledges a beep write with a pushed `AA 02 02 80 55` (A1), not a response frame. */
+  /** The amp acknowledges a beep write with a pushed `AA 02 02 80 55` (§12.2), not a response frame. */
   async setBeep(on: boolean, volume: number): Promise<void> {
     if (!on) volume = Math.min(volume, this.maxGain); // turning it off must work whatever volume the amp has stored
     if (volume > this.gainLimit) throw new Error(`Beep volume is above your gain limit (${this.gainLimit}).`);
@@ -543,7 +543,7 @@ export class Amp {
   }
 
   /**
-   * The amp restarts by itself after a rename; the link drops (A7). No reply is known (§12.2),
+   * The amp restarts by itself after a rename; the link drops. No reply is known (§12.2),
    * so the frame goes out without waiting, and `restarting` is set first: the link may drop
    * before anything else happens.
    */
@@ -562,7 +562,7 @@ export class Amp {
 
   // ---------- internals ----------
   /**
-   * Wuzhi commands are answered with a pushed 0xFF command, not an RCSP response frame (§12.2),
+   * Wuzhi commands are answered with a pushed 0xFF command, not an RCSP response frame (§7),
    * so `frame` is sent without waiting for a response; a push with `replyCmd` resolves the waiter.
    * Resolves null if none arrives in time.
    */
@@ -618,7 +618,7 @@ export class Amp {
     return this.client;
   }
 
-  /** Set after a rename: the amp restarts by itself, and the app reconnects (A7). */
+  /** Set after a rename: the amp restarts by itself, and the app reconnects (§12.2). */
   restarting = false;
   private reconnecting = false;
 

@@ -1,5 +1,5 @@
 /**
- * Device identity report: the fields an amp reports about itself (docs/DEVICE_ID_AND_FIRMWARE.md),
+ * Device identity report: the fields an amp reports about itself (docs/PROTOCOL.md §5, docs/HARDWARE.md §6),
  * as table rows and as text. Whatever identifies one physical amp can be redacted.
  */
 import { hexByte, toAscii, toHex } from '../protocol/hex';
@@ -37,7 +37,7 @@ const TYPE_NAMES: Record<number, string> = {
   13: 'MTU',
 };
 
-/** SDK chip-flag table (DEVICE_ID_AND_FIRMWARE.md §2.1) [D]. What the SDK table says, not a confirmed chip. */
+/** SDK chip-flag table (HARDWARE.md §6.1) [D]. What the SDK table says, not a confirmed chip. */
 const SDK_TYPES: Record<number, string> = {
   0: 'AC692x, AI soundbox',
   1: 'AC692x, standard soundbox',
