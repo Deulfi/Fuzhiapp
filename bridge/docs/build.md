@@ -92,6 +92,8 @@ substitutions:
   power_button_inverted: "true"      # touch module: "false"
 ```
 
+If your config has its own `on_boot`, write it as a list (`- priority: ...`). Otherwise it replaces the one in the package, and the relay is no longer set after a restart.
+
 If you move the relay to another pin later, unplug the board once after that update. Until then the old pin keeps its level. (The ready-made firmware, which can [change pins while running](power.md#other-pins-or-parts), takes care of that itself.)
 
 If you already have a switch that cuts the amp's power, put `amp_power` in front of it instead of using the package. `hold_state` and `storage: rtc` keep the amp on while the board restarts:

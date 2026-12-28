@@ -19,19 +19,20 @@ substitutions:
 
 esphome:
   min_version: 2026.11.0  # for hold_state
+  # A list, like every on_boot next to it: ESPHome adds up lists, but replaces anything else.
   on_boot:
     # Set the amp power relay as "Amp power after restart" says. If only the board has restarted,
     # for example after an update, it stays as it was. Runs after the relay, globals and select
     # are set up (all priority 800/600), before Wi-Fi connects.
-    priority: 200
-    then:
-      - lambda: |-
-          size_t mode = id(amp_power_after_restart).active_index().value_or(0);
-          auto reason = esp_reset_reason();
-          bool power_cut = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
-          bool on = power_cut && mode != 0 ? mode == 1 : id(amp_power_last);
-          if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
-          id(amp_power_booted) = true;
+    - priority: 200
+      then:
+        - lambda: |-
+            size_t mode = id(amp_power_after_restart).active_index().value_or(0);
+            auto reason = esp_reset_reason();
+            bool power_cut = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
+            bool on = power_cut && mode != 0 ? mode == 1 : id(amp_power_last);
+            if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
+            id(amp_power_booted) = true;
 
 globals:
   # Last state of the amp power relay, kept across restarts (for "Last state").

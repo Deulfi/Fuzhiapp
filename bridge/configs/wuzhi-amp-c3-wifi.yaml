@@ -31,9 +31,9 @@ esphome:
     version: "0.2.3"
   on_boot:
     # After the web server has started (priority 249), before Wi-Fi connects.
-    priority: 200
-    then:
-      - lambda: 'if (!id(control_page).state) web_server_base::global_web_server_base->deinit();'
+    - priority: 200
+      then:
+        - lambda: 'if (!id(control_page).state) web_server_base::global_web_server_base->deinit();'
 
 esp32:
   board: esp32-c3-devkitm-1
