@@ -40,7 +40,7 @@ namespace espbt = esphome::esp32_ble_tracker;
 
 // BLE bridge to a Wuzhi ZK-502MT amp (Jieli RCSP over GATT service AE00). Connects, runs the
 // 5-step auth, reads what the configured entities need, then follows the amp's pushes and sends
-// what the user changes. "PWA" in the comments is the web app on the main branch.
+// what the user changes. "PWA" in the comments is the web app in web/.
 class WuzhiAmp : public Component, public ble_client::BLEClientNode, public espbt::ESPBTDeviceListener {
  public:
   void setup() override;

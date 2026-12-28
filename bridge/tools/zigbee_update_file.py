@@ -12,7 +12,7 @@ import struct
 import sys
 
 MODEL = "wuzhi-amp"  # "model" under "zigbee:" in the YAML
-MARK = b"ZIGBEE_OTA:\0"  # FILE_ID in components/zigbee_ota/zigbee_ota.cpp
+MARK = b"ZIGBEE_OTA:\0"  # FILE_ID in bridge/components/zigbee_ota/zigbee_ota.cpp
 
 firmware = Path(sys.argv[1]).read_bytes()
 # Every app has this number here. The factory file starts with the bootloader instead.
@@ -22,7 +22,7 @@ manufacturer, image_type, version = struct.unpack_from(
     "<HHI", firmware, firmware.index(MARK) + len(MARK)
 )
 
-# Zigbee's header, then one element with the firmware; components/zigbee_ota/update_file.h reads them.
+# Zigbee's header, then one element with the firmware; bridge/components/zigbee_ota/update_file.h reads them.
 size = 56 + 6 + len(firmware)
 header = struct.pack(
     "<IHHHHHIH32sI", 0x0BEEF11E, 0x0100, 56, 0, manufacturer, image_type, version, 2, MODEL.encode(), size

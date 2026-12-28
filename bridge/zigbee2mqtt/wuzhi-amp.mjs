@@ -1,6 +1,6 @@
 // Zigbee2MQTT converter for wuzhi-amp-c6-zigbee.yaml: gives Home Assistant the same entities as
 // the Wi-Fi bridge. ESPHome's Zigbee has no selects or buttons, so the board only has switches
-// and numbers for them. How to install it: docs/c6-zigbee.md
+// and numbers for them. How to install it: bridge/docs/c6-zigbee.md
 import {access as ea, presets as e} from 'zigbee-herdsman-converters/lib/exposes';
 import {onOff, setupAttributes} from 'zigbee-herdsman-converters/lib/modernExtend';
 import {getFromLookup, getFromLookupByValue, toNumber} from 'zigbee-herdsman-converters/lib/utils';
@@ -28,8 +28,8 @@ const number = (endpoint, label, max, ha) =>
 const sensor = (endpoint, cluster, label, ha) =>
     entity(endpoint, cluster, label, (name) => e.binary(name, ea.STATE_GET, 'ON', 'OFF'), ON_OFF, ha);
 
-// Endpoints as in the YAML. Names, options, icons and categories as in components/wuzhi_amp/*.py
-// and packages/power-relay.yaml.
+// Endpoints as in the YAML. Names, options, icons and categories as in bridge/components/wuzhi_amp/*.py
+// and bridge/configs/power-relay.yaml.
 const entities = [
     toggle(2, 'Mute', {icon: 'mdi:volume-off'}),
     toggle(3, 'AUX priority', {icon: 'mdi:priority-high'}),

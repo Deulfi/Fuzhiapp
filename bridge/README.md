@@ -2,7 +2,7 @@
 
 Firmware for a small ESP32 board that stays connected to a Wuzhi Bluetooth amplifier and adds it to Home Assistant. It can also run without Home Assistant, with a control page on the board itself. Built with ESPHome, tested with the ZK-502MT.
 
-If you only want to control the amp from a phone or computer, use the [web app](https://github.com/Deulfi/Fuzhiapp). It needs no extra hardware. Its README also says [which amps work](https://github.com/Deulfi/Fuzhiapp#compatibility).
+If you only want to control the amp from a phone or computer, use the [web app](../README.md). It needs no extra hardware. Its README also says [which amps work](../README.md#compatibility).
 
 ## What you can control
 
@@ -26,7 +26,7 @@ You need an ESP32-C3 board (the "Super Mini" is a cheap one), a USB data cable, 
 
 The [install guide](docs/install-firmware-file.md) has more detail, including updates and using several amps.
 
-If you already use ESPHome, or have [another ESP32 board](docs/configuration.md#other-esp32-boards) with Bluetooth LE, build the firmware yourself from [`wuzhi-amp.yaml`](wuzhi-amp.yaml), with the [Device Builder](docs/install-device-builder.md) or on the [command line](docs/install-command-line.md).
+If you already use ESPHome, or have [another ESP32 board](docs/configuration.md#other-esp32-boards) with Bluetooth LE, build the firmware yourself from [`wuzhi-amp.yaml`](configs/wuzhi-amp.yaml), with the [Device Builder](docs/install-device-builder.md) or on the [command line](docs/install-command-line.md).
 
 ## Good to know
 
@@ -42,4 +42,4 @@ The bridge looks for an amp whose name starts with "wuzhi". If yours is called s
 - [how-it-works.md](docs/how-it-works.md): what the bridge sends to the amp and when
 - [development.md](docs/development.md): code layout, tests, building, releases
 
-Written without code from the official app. Not affiliated with Wuzhi or Jieli. [MIT license](LICENSE)
+Written without code from the official app. Not affiliated with Wuzhi or Jieli. [MIT license](../LICENSE)

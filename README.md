@@ -36,13 +36,13 @@ To keep the app on your home screen or desktop, choose "Install app" or "Add to 
 
 Lights, bass and treble, USB and SD playback, and firmware updates are not supported.
 
-If you have another model, please open an issue with a log from the [protocol logger](docs/logger.md). It shows what your amp supports.
+If you have another model, please open an issue with a log from the [protocol logger](web/docs/logger.md). It shows what your amp supports.
 
 ## Home Assistant
 
 The ESP32 bridge is firmware for a small, cheap ESP32 board that stays connected to the amp and adds it to Home Assistant. It can also run without Home Assistant, with its own control page.
 
-Download it from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest) and flash it from your browser. The [bridge guide](https://github.com/Deulfi/Fuzhiapp/tree/esphome-bridge) shows how.
+Download it from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest) and flash it from your browser. The [bridge guide](bridge/README.md) shows how.
 
 ## Q & A
 
@@ -65,6 +65,6 @@ It doesn't remember the source. Press AUX in the app or replug the cable. The ES
 
 The app was written from a protocol description and tests on a real amp, without code, images or other material from the official app. It is not affiliated with Wuzhi or Jieli.
 
-The protocol and test results are in [docs/](docs/). To build or change the app, see [docs/development.md](docs/development.md).
+The protocol and test results are in [docs/](docs/). To build or change the app, see [web/docs/development.md](web/docs/development.md).
 
 [MIT license](LICENSE)

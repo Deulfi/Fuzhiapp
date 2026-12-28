@@ -1,4 +1,4 @@
-// Tests for the protocol core, run on a PC. How to build them: docs/development.md, "Host tests".
+// Tests for the protocol core, run on a PC. How to build them: bridge/docs/development.md, "Host tests".
 // Vectors come from docs/PROTOCOL.md §3 and §4. Test data uses made-up addresses and IDs.
 #include <algorithm>
 #include <cstdio>

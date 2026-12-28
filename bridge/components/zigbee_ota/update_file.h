@@ -6,7 +6,7 @@
 
 namespace esphome::zigbee_ota {
 
-// A Zigbee update file as tools/zigbee_update_file.py makes it: header, then one element with the
+// A Zigbee update file as bridge/tools/zigbee_update_file.py makes it: header, then one element with the
 // firmware. It arrives in blocks; take() cuts the firmware out of them.
 class UpdateFile {
  public:

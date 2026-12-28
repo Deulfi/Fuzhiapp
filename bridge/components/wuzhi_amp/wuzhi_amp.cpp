@@ -46,7 +46,7 @@ static const uint32_t GAIN_STEP_MS = 120;  // one step of 1 every 120 ms, like t
 static const uint32_t TARGET_POLL_MS = 30000;
 enum SourceIndex : size_t { SOURCE_BLUETOOTH, SOURCE_AUX };  // select.py SOURCE_OPTIONS
 static const uint32_t EQ_CHECK_MS = 3000;  // the amp answers an EQ write with a push of the EQ it uses
-// AUX priority timing, DEFAULT_TIMING in src/app/timing.ts
+// AUX priority timing, DEFAULT_TIMING in web/src/app/timing.ts
 static const uint32_t PRIORITY_GAP_MS = 2000;
 static const uint32_t PRIORITY_RECHECK_MS = 2500;
 static const uint32_t DROP_CHECK_MS = 750;  // between checks that the phone is gone
@@ -1156,7 +1156,7 @@ void WuzhiAmp::request_beep(int volume) {
 }
 
 // -------------------------------------------------- disconnect phone audio ---
-// Port of dropPhone() in src/app/amp.ts: re-read Bluetooth audio; if a phone is connected
+// Port of dropPhone() in web/src/app/amp.ts: re-read Bluetooth audio; if a phone is connected
 // and the amp isn't on Bluetooth, switch to Bluetooth first (the command only works there);
 // send opcode 0x06; then check until it is gone. The amp returns to AUX by itself if a cable is
 // in, and AUX priority gets a chance afterwards.

@@ -19,7 +19,7 @@ std::string to_hex(const uint8_t *data, size_t len) {
 
 // ------------------------------------------------------------------- SAFER+ ---
 // Bluetooth legacy-authentication function E1 (Bluetooth Core Specification, Vol 2,
-// Part H). Port of src/protocol/auth.ts.
+// Part H). Port of web/src/protocol/auth.ts.
 
 const uint8_t DEFAULT_LINK_KEY[16] = {0x06, 0x77, 0x5f, 0x87, 0x91, 0x8d, 0xd4, 0x23,
                                       0x00, 0x5d, 0xf1, 0xd8, 0xcf, 0x0c, 0x14, 0x2b};

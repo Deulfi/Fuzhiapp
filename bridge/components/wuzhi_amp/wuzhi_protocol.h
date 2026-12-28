@@ -1,6 +1,6 @@
 // Jieli RCSP protocol core for the Wuzhi ZK-502MT (docs/PROTOCOL.md).
 // Plain C++17, no ESPHome or ESP-IDF dependencies, so it can be unit-tested on a PC
-// (tests/). Port of the PWA's src/protocol/{auth,frame,codec,info,handshake}.ts on main.
+// (bridge/tests/). Port of the PWA's web/src/protocol/{auth,frame,codec,info,handshake}.ts.
 #pragma once
 
 #include <cstddef>
@@ -31,7 +31,7 @@ Bytes auth_challenge(const uint8_t random16[16]);
 // 01 || E1(DEFAULT_LINK_KEY, challenge16, FIXED_ADDR)
 Bytes auth_response(const uint8_t challenge16[16]);
 
-// Non-blocking 5-step handshake (src/protocol/handshake.ts). The caller sends what
+// Non-blocking 5-step handshake (web/src/protocol/handshake.ts). The caller sends what
 // begin()/feed() return and enforces the per-step timeout.
 //   1. host -> dev  00 || R_host
 //   2. dev -> host  01 || E1(R_host)     host verifies
@@ -109,7 +109,7 @@ bool decode_frame(const Bytes &raw, Frame &out);
 Bytes ack_for(const Frame &f);
 
 // Notifications are a byte stream: a frame may span several notifications and one
-// notification may carry several frames (src/protocol/codec.ts).
+// notification may carry several frames (web/src/protocol/codec.ts).
 class FrameReassembler {
  public:
   void reset() { buf_.clear(); }
@@ -153,7 +153,7 @@ bool parse_target_info(const Bytes &payload, TargetInfo &out);
 
 const char *function_name(uint8_t fn);
 
-// One-line summary, like describeTargetInfo() in src/protocol/info.ts. Contains no
+// One-line summary, like describeTargetInfo() in web/src/protocol/info.ts. Contains no
 // address or ID string.
 std::string describe_target_info(const TargetInfo &t);
 
@@ -254,7 +254,7 @@ bool split_wuzhi(const Bytes &p, uint8_t &cmd, Bytes &data);
 constexpr uint8_t EQ_MODE_COUNT = 7;  // Normal, Rock, Pop, Classical, Jazz, Country, User
 constexpr uint8_t EQ_MODE_USER = 6;
 const char *eq_name(uint8_t mode);
-// User gain range, same as the PWA (EQ_GAIN_LIMIT in src/app/amp.ts).
+// User gain range, same as the PWA (EQ_GAIN_LIMIT in web/src/app/amp.ts).
 constexpr int EQ_GAIN_LIMIT = 12;
 
 // SetSysInfo payload for the EQ: ff 0c 04 mode g0..g9 (gains as signed bytes, clamped to

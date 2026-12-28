@@ -24,15 +24,15 @@ openssl rand -base64 32
 
 ## 2. The config
 
-Create a new device (skip the wizard if offered, or let it finish and replace everything), and paste the content of [`wuzhi-amp.yaml`](../wuzhi-amp.yaml). Then replace the `external_components` block with the GitHub source:
+Create a new device (skip the wizard if offered, or let it finish and replace everything), and paste the content of [`wuzhi-amp.yaml`](../configs/wuzhi-amp.yaml). Then replace the `external_components` block with the GitHub source:
 
 ```yaml
 external_components:
   - source:
       type: git
       url: https://github.com/Deulfi/Fuzhiapp
-      ref: esphome-bridge
-      path: components
+      ref: main
+      path: bridge/components
     components: [wuzhi_amp]
     refresh: 1d
 ```

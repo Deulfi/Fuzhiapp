@@ -1,6 +1,6 @@
 # ESP32-C6 over Zigbee
 
-[`wuzhi-amp-c6-zigbee.yaml`](../wuzhi-amp-c6-zigbee.yaml) turns an ESP32-C6 Super Mini into a Zigbee version of the bridge: Bluetooth LE to the amp, Zigbee to Zigbee2MQTT or ZHA, updates included. It has no Wi-Fi and no ESPHome integration in Home Assistant. To use a C6 over Wi-Fi instead, see [Other ESP32 boards](configuration.md#other-esp32-boards).
+[`wuzhi-amp-c6-zigbee.yaml`](../configs/wuzhi-amp-c6-zigbee.yaml) turns an ESP32-C6 Super Mini into a Zigbee version of the bridge: Bluetooth LE to the amp, Zigbee to Zigbee2MQTT or ZHA, updates included. It has no Wi-Fi and no ESPHome integration in Home Assistant. To use a C6 over Wi-Fi instead, see [Other ESP32 boards](configuration.md#other-esp32-boards).
 
 **Status: runs on a C6 Super Mini with Zigbee2MQTT, updates included. Not tested: ZHA.**
 
@@ -29,7 +29,7 @@ To pair again, hold the board's BOOT button for 5 to 30 seconds and let go.
 Updates come through Zigbee2MQTT. With its default settings, one takes about 100 minutes; with poor Zigbee reception it can take several hours. From version 0.2.3 on, the bridge turns Bluetooth off meanwhile, because it can slow the update down. The amp keeps playing, but the bridge can't control it, and switching the amp off makes it pop. So:
 
 - update when you don't need the bridge for one or two hours,
-- or use the amp's knobs and the [web app](https://github.com/Deulfi/Fuzhiapp) meanwhile,
+- or use the amp's knobs and the [web app](../../README.md) meanwhile,
 - or flash the new version over USB instead, as in step 2 of [Setup](#setup).
 
 At the end the board restarts, and about 10 seconds later it is connected to the amp again. Home Assistant can take a minute to show that. If a new version doesn't start, the board goes back to the old one; only then can the amp lose power for a moment.
@@ -51,7 +51,7 @@ https://github.com/Deulfi/Fuzhiapp/releases/latest/download/zigbee-updates.json
 **Own build:** raise `version` in the YAML, build it, download the OTA file from ESPHome and turn it into an update file. Choose that file instead of the address under "By hand".
 
 ```sh
-python tools/zigbee_update_file.py firmware.ota.bin wuzhi-amp-c6-zigbee.ota
+python bridge/tools/zigbee_update_file.py firmware.ota.bin wuzhi-amp-c6-zigbee.ota
 ```
 
 A board with a version before 0.2.2 needs USB once more.

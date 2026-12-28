@@ -1,6 +1,6 @@
 # Features: web app and ESP32 bridge
 
-What each part of the project does. The web app (PWA) and the logger live on `main`; the ESP32 bridge lives on the `esphome-bridge` branch.
+What each part of the project does. The web app (PWA) and the logger live in `web/`; the ESP32 bridge lives in `bridge/`.
 
 When you add, change or test a feature, update its row in the same change. Keep notes short; details belong in the linked docs.
 

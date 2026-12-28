@@ -1,6 +1,6 @@
 # Configuration reference
 
-Everything below goes into the device's ESPHome YAML and needs ESPHome 2026.9 or newer. [`wuzhi-amp.yaml`](../wuzhi-amp.yaml) contains all of it, with the amp power relay switched off. Every entity is optional: leave out what you don't need, and the bridge also skips the reads that only that entity needs.
+Everything below goes into the device's ESPHome YAML and needs ESPHome 2026.9 or newer. [`wuzhi-amp.yaml`](../configs/wuzhi-amp.yaml) contains all of it, with the amp power relay switched off. Every entity is optional: leave out what you don't need, and the bridge also skips the reads that only that entity needs.
 
 ## Required base
 
@@ -26,7 +26,7 @@ wuzhi_amp:
 
 ## Other ESP32 boards
 
-The bridge has no code for a particular chip. Set `chip` at the top of [`wuzhi-amp.yaml`](../wuzhi-amp.yaml) and build. So far only the ESP32-C3 has been tested with an amp.
+The bridge has no code for a particular chip. Set `chip` at the top of [`wuzhi-amp.yaml`](../configs/wuzhi-amp.yaml) and build. So far only the ESP32-C3 has been tested with an amp.
 
 | Chip | `chip` | Pins for the [relay and button](#amp-power-relay-and-button) | Notes |
 |---|---|---|---|
@@ -137,11 +137,11 @@ switch:
 
 ## Amp power relay and button
 
-Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both. In your own config (ESPHome 2026.11 or newer), add [`packages/power-relay.yaml`](../packages/power-relay.yaml):
+Optional hardware: a relay that switches the amp's power, and a push button or touch module that toggles it. The public firmware has both. In your own config (ESPHome 2026.11 or newer), add [`power-relay.yaml`](../configs/power-relay.yaml):
 
 ```yaml
 packages:
-  power_relay: github://Deulfi/Fuzhiapp/packages/power-relay.yaml@esphome-bridge
+  power_relay: github://Deulfi/Fuzhiapp/bridge/configs/power-relay.yaml@main
 ```
 
 If you build from a copy of this folder, remove the `#` in front of the `packages:` lines in `wuzhi-amp.yaml` instead.

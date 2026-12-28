@@ -18,7 +18,7 @@ static const uint8_t MAX_BLOCK_SIZE = 50;       // Zigbee2MQTT's default; 64 byt
 static const uint32_t RESTART_DELAY_MS = 1000;  // so that Bluetooth can disconnect first
 static const uint32_t STALLED_MS = 30000;       // the library itself gives up after 20 s without an answer
 
-// tools/zigbee_update_file.py looks for this in the firmware, so that the update file always says
+// bridge/tools/zigbee_update_file.py looks for this in the firmware, so that the update file always says
 // what is in it. The manufacturer is Espressif's code, the image type is only used by this project.
 static const struct {
   char mark[12];

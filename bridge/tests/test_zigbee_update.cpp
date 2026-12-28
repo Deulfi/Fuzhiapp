@@ -1,5 +1,5 @@
 // The board's side of an update over Zigbee: it has to get the firmware out of the update file again,
-// whatever size the blocks have. How to run it: docs/development.md
+// whatever size the blocks have. How to run it: bridge/docs/development.md
 #include <algorithm>
 #include <cstdio>
 #include <fstream>

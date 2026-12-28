@@ -15,7 +15,7 @@ CONF_MAX_GAIN = "max_gain"
 CONF_BEEP_VOLUME = "beep_volume"
 CONF_SOURCE = "source"
 CONF_EQ = "eq"
-# EQ bands as the PWA labels them (src/app/main.ts BANDS)
+# EQ bands as the PWA labels them (web/src/app/main.ts BANDS)
 EQ_BANDS = ["31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
 EQ_BAND_KEYS = [f"eq_{b}" for b in EQ_BANDS]
 EQ_GAIN_LIMIT = 12  # wuzhi_proto::EQ_GAIN_LIMIT

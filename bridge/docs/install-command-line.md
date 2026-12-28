@@ -48,17 +48,17 @@ On Linux, flashing over USB needs access to the serial port. If the upload fails
 
 ## 2. Get the files
 
-Clone this branch:
+Clone the repository:
 
 ```sh
-git clone --branch esphome-bridge https://github.com/Deulfi/Fuzhiapp.git wuzhi-amp-bridge
+git clone https://github.com/Deulfi/Fuzhiapp.git
 ```
 
 ```sh
-cd wuzhi-amp-bridge
+cd Fuzhiapp/bridge/configs
 ```
 
-Or download the branch as ZIP from GitHub (switch to `esphome-bridge`, then Code, Download ZIP) and unpack it.
+Or download it as ZIP from GitHub (Code, Download ZIP), unpack it and open a terminal in `bridge/configs`.
 
 ## 3. Secrets
 
@@ -84,9 +84,9 @@ openssl rand -base64 32
 
 ## 4. Adjust the config
 
-If your board doesn't have an ESP32-C3, set `chip` at the top of [`wuzhi-amp.yaml`](../wuzhi-amp.yaml) to its chip. [Other ESP32 boards](configuration.md#other-esp32-boards) lists what works.
+If your board doesn't have an ESP32-C3, set `chip` at the top of [`wuzhi-amp.yaml`](../configs/wuzhi-amp.yaml) to its chip. [Other ESP32 boards](configuration.md#other-esp32-boards) lists what works.
 
-The rest is optional. The file contains every entity; remove what you don't want, and turn on the [relay and button](configuration.md#amp-power-relay-and-button) if you have them. It uses the component from this folder (`type: local`), so local changes to the component are built in. See [configuration.md](configuration.md).
+The rest is optional. The file contains every entity; remove what you don't want, and turn on the [relay and button](configuration.md#amp-power-relay-and-button) if you have them. It uses the component from `bridge/components` (`type: local`), so local changes to the component are built in. See [configuration.md](configuration.md).
 
 ## 5. Build and flash
 

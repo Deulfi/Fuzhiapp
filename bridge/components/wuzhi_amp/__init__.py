@@ -1,6 +1,6 @@
 """ESPHome external component: BLE bridge to a Wuzhi ZK-502MT amp.
 
-Protocol: Jieli RCSP over BLE (docs/PROTOCOL.md on the main branch).
+Protocol: Jieli RCSP over BLE (docs/PROTOCOL.md).
 """
 
 import esphome.codegen as cg

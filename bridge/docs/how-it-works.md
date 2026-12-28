@@ -1,6 +1,6 @@
 # How it works
 
-The protocol itself is documented on `main`: [PROTOCOL.md](https://github.com/Deulfi/Fuzhiapp/blob/main/docs/PROTOCOL.md), [DEVICE_ID_AND_FIRMWARE.md](https://github.com/Deulfi/Fuzhiapp/blob/main/docs/DEVICE_ID_AND_FIRMWARE.md), [OPEN_QUESTIONS.md](https://github.com/Deulfi/Fuzhiapp/blob/main/docs/OPEN_QUESTIONS.md) and [DECISIONS.md](https://github.com/Deulfi/Fuzhiapp/blob/main/docs/DECISIONS.md). This page explains what the bridge does with it.
+The protocol itself is documented in `docs/`: [PROTOCOL.md](../../docs/PROTOCOL.md), [DEVICE_ID_AND_FIRMWARE.md](../../docs/DEVICE_ID_AND_FIRMWARE.md), [OPEN_QUESTIONS.md](../../docs/OPEN_QUESTIONS.md) and [DECISIONS.md](../../docs/DECISIONS.md). This page explains what the bridge does with it.
 
 ## Overview
 
@@ -56,7 +56,7 @@ The bridge changes a setting only when you do, with two exceptions: the EQ retry
 
 ## Safety rules
 
-From the project's rules (DECISIONS.md on `main`):
+From the project's rules ([DECISIONS.md](../../docs/DECISIONS.md)):
 
 - **Gain cap.** No gain above `max_gain` (default 40) is ever built: the protocol layer returns an empty payload for anything above the cap, and empty payloads are never sent. Beep volume has the same cap.
 - **Gradual gain.** Steps of 1, 120 ms apart, each waiting for the amp's reply. Unmute skips the pause, not the steps. Never a jump upward. Mute, and a gain found above the cap, go down in one write.

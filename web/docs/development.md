@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Node.js 22 (from 22.12), 24 or 26+. A browser with Web Bluetooth (Chrome or Edge) and an amp for anything beyond the unit tests.
+Node.js 22 (from 22.12), 24 or 26+. A browser with Web Bluetooth (Chrome or Edge) and an amp for anything beyond the unit tests. In `web/`:
 
 ```
 npm install
@@ -44,9 +44,9 @@ The layers only depend downwards: `app` → `protocol` and `ble`; `protocol` has
 
 ## Rules
 
-**Clean-room.** Write code only from [PROTOCOL.md](PROTOCOL.md) and from what a real amp does. Do not add decompiled vendor code, vendor images, strings copied from the vendor app, or firmware files.
+**Clean-room.** Write code only from [PROTOCOL.md](../../docs/PROTOCOL.md) and from what a real amp does. Do not add decompiled vendor code, vendor images, strings copied from the vendor app, or firmware files.
 
-**Verify before relying.** A claim tagged [D] or [I] in PROTOCOL.md is a hypothesis until it has been tested on hardware. Test it with the logger, record the result in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md), and only then let the app depend on it.
+**Verify before relying.** A claim tagged [D] or [I] in PROTOCOL.md is a hypothesis until it has been tested on hardware. Test it with the logger, record the result in [OPEN_QUESTIONS.md](../../docs/OPEN_QUESTIONS.md), and only then let the app depend on it.
 
 **Volume safety.** Every write goes through `checkOutgoing` in `safety.ts`. Gain, beep volume and product volume (`AA 02 09`) above the user's limit are blocked there, not only in the UI. Gain changes are stepped one unit at a time. Firmware-update opcodes are blocked.
 
@@ -63,6 +63,6 @@ The layers only depend downwards: `app` → `protocol` and `ble`; `protocol` has
 
 ## Deployment
 
-`.github/workflows/pages.yml` runs the tests, builds, and publishes `dist/` to GitHub Pages on every push to `main` (or `master`). In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions** once.
+`.github/workflows/pages.yml` runs the tests, builds, and publishes `web/dist/` to GitHub Pages on every push to `main` (or `master`). In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions** once.
 
 Vite is configured with `base: './'`, so the build works under any path (`https://<user>.github.io/<repo>/`).
