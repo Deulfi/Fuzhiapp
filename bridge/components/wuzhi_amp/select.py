@@ -13,7 +13,7 @@ CONF_EQ = "eq"
 # Order matters: the C++ side uses the index (0 Bluetooth, 1 AUX).
 SOURCE_OPTIONS = ["Bluetooth", "AUX"]
 
-# Mode order 0-6 as the amp numbers them (OPEN_QUESTIONS S7).
+# Mode order 0-6 as the amp numbers them (docs/PROTOCOL.md §6.3).
 EQ_OPTIONS = ["Normal", "Rock", "Pop", "Classical", "Jazz", "Country", "User"]
 
 SourceSelect = wuzhi_amp_ns.class_("SourceSelect", select.Select)

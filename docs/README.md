@@ -1,6 +1,6 @@
-# Documentation
+# The amp: protocol and hardware
 
-For people who want to understand the protocol, port it, or work on the code. To use the app, the [main README](../README.md) is enough.
+About the amp itself, for people who want to understand the protocol, port it, or work on the code. The code has its own pages: [web app](../web/README.md), [bridge](../bridge/docs/development.md), [logger](../web/docs/logger.md).
 
 | Question | File |
 |---|---|
@@ -8,6 +8,3 @@ For people who want to understand the protocol, port it, or work on the code. To
 | Which chip is it, what is on the board, what about firmware files? | [HARDWARE.md](HARDWARE.md) |
 | What is still unknown? | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) |
 | Why does the app or the bridge do it this way? | [DECISIONS.md](DECISIONS.md) |
-| What can the web app and the bridge do? | [FEATURES.md](FEATURES.md) |
-| How do I build, test and deploy? | [development.md](development.md) |
-| How do I capture a log? | [logger.md](logger.md) |

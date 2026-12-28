@@ -17,7 +17,7 @@ substitutions:
     path: bridge/components
 
 packages:
-  # Amp power relay and button on GPIO4 and GPIO5 (optional hardware, see bridge/docs/configuration.md).
+  # Amp power relay and button on GPIO4 and GPIO5 (optional hardware, see bridge/docs/power.md).
   power_relay: !include power-relay.yaml
 
 esphome:

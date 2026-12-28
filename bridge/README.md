@@ -1,45 +1,57 @@
 # ESP32 bridge for Wuzhi amplifiers
 
-Firmware for a small ESP32 board that stays connected to a Wuzhi Bluetooth amplifier and adds it to Home Assistant. It can also run without Home Assistant, with a control page on the board itself. Built with ESPHome, tested with the ZK-502MT.
+Firmware for a small ESP32 board that stays connected to the amp over Bluetooth and adds it to Home Assistant. It is built with ESPHome and tested with the ZK-502MT. [Which amps work](../README.md#what-works-with-it)
 
-If you only want to control the amp from a phone or computer, use the [web app](../README.md). It needs no extra hardware. Its README also says [which amps work](../README.md#compatibility).
+You can control the source, gain, mute, equalizer and beep volume, keep the amp on AUX, and disconnect the phone. With a [relay or MOSFET](docs/power.md) the bridge also switches the amp's power, without the loud pop. [All controls](docs/controls.md)
 
-## What you can control
+## Choose a version
 
-- Source, gain, mute, EQ presets and the 10 EQ bands (the EQ only affects Bluetooth audio)
-- AUX priority: the amp starts on Bluetooth and jumps back to it when a phone connects. With this on, the bridge puts it back on AUX as long as a cable is plugged in
-- The volume of the amp's beeps, with a button to hear it
-- Disconnecting the phone
-- The amp's power, if you add a relay. It turns off without the amp's loud pop. You can also connect a push button for it
+| Version | Board | Connects to | File for the first flash |
+|---|---|---|---|
+| Wi-Fi | ESP32-C3 | Home Assistant | `wuzhi-amp-lean-factory.bin` |
+| Wi-Fi with control page | ESP32-C3 | Home Assistant, or just your browser | `wuzhi-amp-web-factory.bin` |
+| Zigbee | ESP32-C6 | Zigbee2MQTT (ZHA not tested) | `wuzhi-amp-c6-zigbee-factory.bin` |
 
-There are also sensors for the AUX cable, Bluetooth audio and the connection to the amp. Gain goes up in small steps, so the volume never jumps.
+If you don't know which one to take, take the first. The boards tested are the cheap "Super Mini" ones. For another ESP32, or to change the firmware, [build it yourself](docs/build.md).
 
 ## Install
 
-You need an ESP32-C3 board (the "Super Mini" is a cheap one), a USB data cable, and a computer with Chrome or Edge.
+You need the board, a USB **data** cable (charge-only cables don't work), and a computer with Chrome or Edge.
 
-1. Download a file from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest): `wuzhi-amp-lean-factory.bin` for Home Assistant, or `wuzhi-amp-web-factory.bin` if you want the control page.
-2. Plug in the board, open https://web.esphome.io, click Connect and pick the board. Then click Install and select the file.
-3. Choose your Wi-Fi and enter the password when asked.
-4. Put the board within a few metres of the amp. Turn the amp on and close other apps that control it. The board finds it by itself.
-5. In Home Assistant, go to Settings, Devices and services, and click Configure on the discovered bridge. Without Home Assistant, open `http://wuzhi-amp-bridge-xxxxxx.local`. Your router's device list shows the exact name.
+1. Download the file from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest).
+2. If the board is already wired to the amp's power supply, unplug that supply: it and USB both feed the board's 5V pin.
+3. Plug in the board and open https://web.esphome.io. Click Connect and pick the board's port, often "USB JTAG/serial debug unit". Click Install, select the file and wait until it is done.\
+   No port? Unplug the board, hold its BOOT button, plug it in and release BOOT.
+4. Connect the board to your network:
+   - **Wi-Fi:** the same page offers "Configure Wi-Fi". Pick your network and enter the password. If you missed that, join the hotspot "Wuzhi Amp Bridge Setup" with a phone and pick your network there.
+   - **Zigbee:** follow [Pair with Zigbee2MQTT](docs/zigbee.md#pair-with-zigbee2mqtt).
+5. Put the board within a few metres of the amp and turn the amp on. Close the web app and the official app. The board finds the amp within seconds and remembers it.
+6. For the Wi-Fi versions, open the controls:
+   - **Home Assistant:** go to Settings, Devices and services, and click Configure on the discovered "Wuzhi Amp Bridge". Do this soon: until then the board accepts connections and updates without a key.
+   - **Control page:** open `http://wuzhi-amp-bridge-xxxxxx.local`. Your router's device list shows the exact name.
 
-The [install guide](docs/install-firmware-file.md) has more detail, including updates and using several amps.
-
-If you already use ESPHome, or have [another ESP32 board](docs/configuration.md#other-esp32-boards) with Bluetooth LE, build the firmware yourself from [`wuzhi-amp.yaml`](configs/wuzhi-amp.yaml), with the [Device Builder](docs/install-device-builder.md) or on the [command line](docs/install-command-line.md).
+If something doesn't work, see [troubleshooting](docs/troubleshooting.md).
 
 ## Good to know
 
-Only one thing can control the amp at a time. While the bridge is connected, the web app and the official app can't find it. Press Disconnect to free the amp and Connect to take it back. Playing music over Bluetooth isn't affected.
+- **Only one thing can control the amp at a time.** While the bridge is connected, the web app and the official app can't find it. Press Disconnect to free the amp and Connect to take it back. Playing music over Bluetooth isn't affected.
+- **The amp's name has to start with "wuzhi".** If yours is called something else, rename it in the web app, or set `name_prefix` in your [own build](docs/build.md#bridge-options).
+- **Several amps:** each board takes the first amp it finds. Turn on one amp at a time while each board finds its own. The Forget amp button makes a Wi-Fi board look again.
 
-The bridge looks for an amp whose name starts with "wuzhi". If yours is called something else, rename it in the web app, or set `name_prefix` in your own build.
+## Update
 
-## Documentation
+An update or restart of the board leaves the amp playing as it was. Update from version 0.1.0 with the amp turned off, because that version cuts its power for a moment.
 
-- [configuration.md](docs/configuration.md): all entities and options, other ESP32 boards, wiring a relay and button
-- [c6-zigbee.md](docs/c6-zigbee.md): ESP32-C6 over Zigbee instead of Wi-Fi
-- [troubleshooting.md](docs/troubleshooting.md): common problems and fixes
-- [how-it-works.md](docs/how-it-works.md): what the bridge sends to the amp and when
-- [development.md](docs/development.md): code layout, tests, building, releases
+- **With control page:** open the page, scroll to "OTA Update" and upload `wuzhi-amp-web-ota.bin` from the new release.
+- **Zigbee:** through Zigbee2MQTT, see [Update over Zigbee](docs/zigbee.md#update-over-zigbee).
+- **Any version, over USB:** repeat steps 1 to 3 of the installation with the new `factory.bin`. A Wi-Fi board keeps its network and the amp.
+- **With the ESPHome Device Builder:** "Take control" of the discovered board turns it into a config of your own that updates over Wi-Fi.
 
-Written without code from the official app. Not affiliated with Wuzhi or Jieli. [MIT license](../LICENSE)
+## More
+
+- [Controls](docs/controls.md): what each entity does
+- [Switching the amp's power](docs/power.md): relay, MOSFET, push button and touch module
+- [Zigbee](docs/zigbee.md): pairing, updates and entities of the ESP32-C6 version
+- [Build it yourself](docs/build.md): own config, other boards, options
+- [Troubleshooting](docs/troubleshooting.md)
+- [Development](docs/development.md): how the bridge works, code, tests and releases

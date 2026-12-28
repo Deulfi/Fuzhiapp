@@ -1,6 +1,6 @@
 # Protocol logger
 
-`logger.html` (in the hosted app: `…/logger.html`, or the link at the bottom of the app's settings) connects to the amp, shows every byte that goes in or out, and has buttons for each known command. The results in [OPEN_QUESTIONS.md](../../docs/OPEN_QUESTIONS.md) come from it.
+`logger.html` (in the hosted app: `…/logger.html`, or the link at the bottom of the app's settings) connects to the amp, shows every byte that goes in or out, and has buttons for each known command. The test results in [PROTOCOL.md](../../docs/PROTOCOL.md) come from it.
 
 Use it when:
 
@@ -50,9 +50,9 @@ Add notes while testing ("turning the knob now", "phone connected"). They make a
 
 **Timing.** Delays that depend on how fast the amp and the phone react: AUX priority, waiting for AUX after disconnecting the phone, gain steps, and how often the app re-reads "phone connected". Saved in the browser and used by the app as well. Values are clamped to safe limits.
 
-**Device identity.** Every field the amp reports about itself, plus the model query, as one text report to copy. See [DEVICE_ID_AND_FIRMWARE.md](../../docs/DEVICE_ID_AND_FIRMWARE.md).
+**Device identity.** Every field the amp reports about itself, plus the model query, as one text report to copy. See [HARDWARE.md §6](../../docs/HARDWARE.md#6-how-the-amp-identifies-itself).
 
-**SDK probes.** Read-only commands from [SDK_EXTRAS.md](../../docs/SDK_EXTRAS.md) §2 that the vendor app never sends. "Run all" sends them in turn and logs a summary. Use it to find out what a firmware implements.
+**SDK probes.** Read-only commands from [PROTOCOL.md §9.1](../../docs/PROTOCOL.md#91-read-only-commands) that the vendor app never sends. "Run all" sends them in turn and logs a summary. Use it to find out what a firmware implements.
 
 **Commands with no use on the ZK-502MT.** Reboot does nothing, and power off leaves the amp half-asleep until it is power-cycled. (The ESP32 bridge uses it right before it cuts the power.)
 

@@ -1,4 +1,6 @@
-# Development
+# Web app
+
+The code of the [app](https://deulfi.github.io/Fuzhiapp/) and its [protocol logger](docs/logger.md): TypeScript, Vite and Web Bluetooth. How to use the app is in the [main README](../README.md).
 
 ## Requirements
 
@@ -37,16 +39,16 @@ src/ble/transport.ts      Web Bluetooth: GATT, chunked writes, remembered device
 src/util.ts               error text, sleep, localStorage
 public/                   PWA manifest, icon, service worker
 test/                     unit tests; most use frames captured from a real ZK-502MT
-docs/                     this folder
+docs/logger.md            guide to the protocol logger
 ```
 
 The layers only depend downwards: `app` → `protocol` and `ble`; `protocol` has no browser dependencies, so it runs in Node tests.
 
 ## Rules
 
-**Clean-room.** Write code only from [PROTOCOL.md](../../docs/PROTOCOL.md) and from what a real amp does. Do not add decompiled vendor code, vendor images, strings copied from the vendor app, or firmware files.
+**Clean-room.** Write code only from [PROTOCOL.md](../docs/PROTOCOL.md) and from what a real amp does. Do not add decompiled vendor code, vendor images, strings copied from the vendor app, or firmware files.
 
-**Verify before relying.** A claim tagged [D] or [I] in PROTOCOL.md is a hypothesis until it has been tested on hardware. Test it with the logger, record the result in [OPEN_QUESTIONS.md](../../docs/OPEN_QUESTIONS.md), and only then let the app depend on it.
+**Verify before relying.** A claim tagged [D] or [I] in PROTOCOL.md is a hypothesis until it has been tested on hardware. Test it with the logger, record the result in PROTOCOL.md, and only then let the app depend on it.
 
 **Volume safety.** Every write goes through `checkOutgoing` in `safety.ts`. Gain, beep volume and product volume (`AA 02 09`) above the user's limit are blocked there, not only in the UI. Gain changes are stepped one unit at a time. Firmware-update opcodes are blocked.
 
@@ -58,7 +60,7 @@ The layers only depend downwards: `app` → `protocol` and `ble`; `protocol` has
 
 1. Connect with the logger, press "Model (01)", and save the log.
 2. Try the buttons under "Read (no changes)", then source, gain, EQ and the amp settings, one by one and with notes.
-3. Add the findings to OPEN_QUESTIONS.md (redact the Bluetooth address and ID string).
+3. Add the findings to [PROTOCOL.md](../docs/PROTOCOL.md), and what stays unclear to [OPEN_QUESTIONS.md](../docs/OPEN_QUESTIONS.md) (redact the Bluetooth address and ID string).
 4. If the model needs different screens, key them on the product code from the model query. The ZK-502MT reports `002`.
 
 ## Deployment

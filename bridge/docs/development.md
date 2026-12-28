@@ -1,6 +1,62 @@
 # Development
 
-## Layout
+How the bridge works, how to change it, and how to release it. The amp's protocol and behaviour are in [docs/](../../docs/README.md); this page doesn't repeat them.
+
+## How it works
+
+```
+Home Assistant / control page          Zigbee2MQTT
+        |  Wi-Fi (ESPHome API)               |  Zigbee
+        +------------- ESP32 ----------------+
+                         |  Bluetooth LE
+                   Wuzhi ZK-502MT
+```
+
+The component has two layers:
+
+- `wuzhi_protocol.*`: plain C++ without ESPHome. Authentication, frames, parsers, and payload builders with their limits. It is a port of the web app's `web/src/protocol/` and is tested on a PC.
+- `wuzhi_amp.*` and the `*.py` platforms: the ESPHome side. It runs the connection, matches replies to requests and maps the amp's state to entities.
+
+Where the web app has a rule (gain steps, AUX priority timing, EQ retry), the bridge uses the same numbers.
+
+### Connection
+
+1. Find the amp by name, unless an address is configured or stored.
+2. Connect and discover services. Writes are split into 20 bytes.
+3. Pair, only with `pair: true`.
+4. Enable notifications, then wait `auth_delay`.
+5. Authenticate ([PROTOCOL.md §4](../../docs/PROTOCOL.md#4-authentication-handshake-mandatory-v)).
+6. Read what the configured entities need.
+7. Follow the amp's pushes, and acknowledge those that ask for it.
+
+Repeated authentication and quick reconnects can block the amp's control channel until it is switched off and on. So there is one attempt per connection. After a failed one the bridge waits 30 s, then twice as long each time, up to 10 minutes.
+
+### What is sent, and when
+
+| When | What | Read/write |
+|---|---|---|
+| connect | auth | - |
+| connect, if `query_target_info` is on (default), or the Bluetooth audio or protocol sensor is configured | GetTargetInfo | read |
+| connect, if gain, gain buttons, mute, source, EQ, AUX cable or AUX priority configured | GetSysInfo | read |
+| connect, if beep configured | beep query | read |
+| connect, if firmware sensor configured | model query | read |
+| every 30 s, and after a source change, if Bluetooth audio sensor configured | GetTargetInfo | read |
+| you change gain, or unmute | SetSysInfo attr 1, one step at a time | write |
+| you mute | SetSysInfo attr 1, 0 in one write | write |
+| the amp doesn't confirm a gain change | GetSysInfo, for the real gain | read |
+| you change source | Function command (BT `FF 00`, AUX `FF 03`) | write |
+| you change EQ or a band | SetSysInfo attr 4 | write |
+| the amp refused your EQ, then Bluetooth audio connects or the source changes | the same EQ again | write |
+| you press Beep or change its volume | Wuzhi `0x02` | write |
+| you press Disconnect phone audio | (Function BT,) opcode `0x06` | write |
+| AUX priority on, a cable in, and the amp on Bluetooth or idle on connect or after leaving AUX | Function AUX | write |
+| you turn Amp power off | Wuzhi `0x04` (standby); the relay opens 0.6 s after the amp's answer, without an answer after 2 s | write |
+
+### ESPHome's GATT table
+
+`ble_client` (ESPHome 2026.10) frees its copy of the amp's GATT table once all its nodes report "established" and no counted notify registration is pending. Enabling notifications needs that table. The component therefore registers through `BLEClient::register_for_notify()` and reports "established" only after notifications are on. Without this, notifications silently never get enabled and the amp's replies are lost.
+
+## Code layout
 
 Paths here are from `bridge/`, except the workflow's.
 
@@ -22,8 +78,6 @@ Paths here are from `bridge/`, except the workflow's.
 | `tests/test_zigbee_update.cpp` | Checks that the board gets the firmware back out of that file. |
 | `configs/secrets.example.yaml` | Template for `secrets.yaml`. |
 | `.github/workflows/esphome-firmware.yml` | Runs the tests, builds the firmware files and releases. |
-
-The protocol core is a port of the web app's `web/src/protocol/`. Where the web app has a rule (gain stepping, AUX priority timing, EQ retry), the bridge uses the same numbers.
 
 ## Rules
 
@@ -47,11 +101,11 @@ For something the amp can do, the beep volume is a complete example: search for 
 5. **Disconnect**: set the value back to unknown in `reset_link_()` and publish it there. The entity keeps the last value for a while: use `publish_number()`, and add it to `publish_values_()` and `forget_values_()`.
 6. **Platform file** (`number.py`, `switch.py`, ...): the key, the schema and the setter call.
 7. **Configs**: `configs/wuzhi-amp.yaml` and `configs/wuzhi-amp-lean.yaml` (the web variant includes it). Also `configs/wuzhi-amp-c6-zigbee.yaml`, with a new endpoint number, and `zigbee2mqtt/wuzhi-amp.mjs`, with a raised `version`. For a button or select, copy how Beep or EQ does it.
-8. **Docs**: `configuration.md`, and the table in `how-it-works.md` of what is sent and when.
+8. **Docs**: [controls.md](controls.md), and the table [above](#what-is-sent-and-when).
 
 ## Adding a chip
 
-Add it to the table in [configuration.md](configuration.md#other-esp32-boards) and to `compile` in the workflow. The component itself should need no change.
+Add it to the table in [build.md](build.md#3-your-board) and to `compile` in the workflow. The component itself should need no change.
 
 Publish ready-made files for a chip only after someone has used it with an amp. They also need their own config file under `configs/` with its own `dashboard_import` address: with the C3's address, "Take control" would give the board a C3 config.
 
@@ -101,7 +155,7 @@ tests/test_zigbee_update firmware.bin update.ota
 
 ## Building
 
-- Own build with the local component: `esphome run configs/wuzhi-amp.yaml` (see [install-command-line.md](install-command-line.md)).
+- Own build with the local component: `esphome run configs/wuzhi-amp.yaml` (see [build.md](build.md)).
 - Public firmware locally: `esphome compile configs/wuzhi-amp-lean.yaml`. This fetches the component from GitHub. To build the one in your folder: `esphome -s component_source ../components compile configs/wuzhi-amp-lean.yaml`.
 - The component needs ESPHome 2026.9 or newer and says so when you validate a config. If you use a newer ESPHome function, raise the version in `components/wuzhi_amp/__init__.py`.
 
@@ -121,15 +175,15 @@ A release:
 3. Tag and push the tag:
 
    ```sh
-   git tag esphome-v0.1.0
+   git tag esphome-vX.Y.Z
    ```
 
    ```sh
-   git push origin esphome-v0.1.0
+   git push origin esphome-vX.Y.Z
    ```
 
-If the tests and the three firmware builds pass, the workflow publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin`, `wuzhi-amp-c6-zigbee-factory.bin`, `wuzhi-amp-c6-zigbee.ota` and `zigbee-updates.json` as a GitHub release. The main [README](../../README.md) links to the latest release.
+If the tests and the three firmware builds pass, the workflow publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin`, `wuzhi-amp-c6-zigbee-factory.bin`, `wuzhi-amp-c6-zigbee.ota` and `zigbee-updates.json` as a GitHub release.
 
-## Branches
+## The old branch
 
-Everything is on `main`: the bridge in `bridge/`, the web app in `web/`, the protocol docs in `docs/`. Protocol findings from bridge testing go into `docs/`. The old branch `esphome-bridge` stays as it is, because existing configs still load the component from it.
+Until version 0.2.3 the bridge had its own branch, `esphome-bridge`. Boards and configs from that time still load from it, so it stays online, but it gets no changes.

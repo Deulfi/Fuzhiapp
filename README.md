@@ -1,53 +1,52 @@
 # Amp Control for Wuzhi Bluetooth amplifiers
 
-A web app to control Wuzhi amplifier boards like the ZK-502MT from a phone or computer. It replaces the official "Wuzhi Audio" Android app. There is no account and nothing to install, and your settings stay in your browser.
+Control a Wuzhi amplifier board like the ZK-502MT without the official "Wuzhi Audio" app. This project has two parts, and you can use either one alone:
 
-**Open the app:** https://deulfi.github.io/Fuzhiapp/
-
-## Features
+| | Web app | ESP32 bridge |
+|---|---|---|
+| What it is | A page in your browser | Firmware for a small ESP32 board near the amp |
+| You need | A phone or computer with Chrome or Edge | An ESP32-C3 or ESP32-C6 board |
+| Works | While the page is open | All the time |
+| Good for | Changing something now and then | Home Assistant, automations, switching the amp's power |
+| Start | **[Open the app](https://deulfi.github.io/Fuzhiapp/)** | **[Bridge guide](bridge/README.md)** |
 
 <img src="docs/screenshot-dark.png" alt="The app with source, gain and equalizer" width="260" align="right">
 
-- Switch between Bluetooth and AUX
-- Set the gain (the amp's digital volume, separate from the knob on the board) or mute it
-- Equalizer for Bluetooth audio, with six presets or your own 10-band curve
-- Profiles for source, gain and EQ, applied with one tap or whenever the app connects
-- AUX priority: the amp jumps to Bluetooth when a phone connects, the app switches it back
-- Disconnect a phone or computer from the amp
-- Rename the amp, and change its beeps or turn them off
+Both can:
 
-The app has to stay open for AUX priority. If you want that all the time, or Home Assistant, see the [ESP32 bridge](#home-assistant).
+- switch between Bluetooth and AUX
+- set the gain (the amp's digital volume, separate from the knob) and mute it
+- set the equalizer for Bluetooth audio: six presets or your own 10-band curve
+- keep the amp on AUX when a phone connects (AUX priority)
+- disconnect a phone or computer from the amp
+- change the volume of the amp's beeps
 
-## Getting started
+Only the web app has profiles and can rename the amp. Only the bridge works with Home Assistant and can switch the amp's power.
+
+## Using the web app
 
 1. Turn on the amp.
-2. Open the app and press **Connect**.
+2. [Open the app](https://deulfi.github.io/Fuzhiapp/) and press **Connect**.
 3. Pick the amp from the list. Its name usually starts with "Wuzhi" and ends in "APP". If it isn't there, use "Show all devices".
 
-You don't have to pair the amp first. Pairing is only for playing music, and the music can come from a different device than the one running the app.
+You don't have to pair the amp first. Pairing is only for playing music, and the music can come from another device.
 
-To keep the app on your home screen or desktop, choose "Install app" or "Add to Home screen" in the browser menu. It also works offline.
+There is no account, and your settings stay in your browser. To install the app, choose "Install app" or "Add to Home screen" in the browser menu. It also works offline.
 
-## Compatibility
+## What works with it
 
-**Browsers:** Chrome and Edge on Android, Windows, macOS and ChromeOS. On Linux, enable `chrome://flags/#enable-experimental-web-platform-features` first. Firefox, Safari and the browsers on iPhone and iPad don't support Web Bluetooth, so the app can't work there.
+**Amps:** tested with the ZK-502MT. Other Wuzhi boards with a Jieli Bluetooth chip (marked "JL") will probably connect and partly work. Boards with another chip won't. That reportedly includes some older ZK-502MT with a TD5182A.
 
-**Amps:** tested with the ZK-502MT. Other Wuzhi boards with a Jieli Bluetooth chip (marked "JL") will probably connect and partly work. Boards with another chip won't. That reportedly includes some older ZK-502MT, which have a TD5182A.
+**Browsers:** Chrome and Edge on Android, Windows, macOS and ChromeOS. On Linux, enable `chrome://flags/#enable-experimental-web-platform-features` first. Firefox, Safari and all browsers on iPhone and iPad lack Web Bluetooth.
 
-Lights, bass and treble, USB and SD playback, and firmware updates are not supported.
+**Not supported:** lights, bass and treble, USB and SD playback, and firmware updates of the amp.
 
 If you have another model, please open an issue with a log from the [protocol logger](web/docs/logger.md). It shows what your amp supports.
 
-## Home Assistant
-
-The ESP32 bridge is firmware for a small, cheap ESP32 board that stays connected to the amp and adds it to Home Assistant. It can also run without Home Assistant, with its own control page.
-
-Download it from the [latest release](https://github.com/Deulfi/Fuzhiapp/releases/latest) and flash it from your browser. The [bridge guide](bridge/README.md) shows how.
-
-## Q & A
+## Questions
 
 **Why is the amp not in the list?**\
-Only one app can control the amp at a time, and the others can't see it meanwhile. Close the official app, or press Disconnect on the ESP32 bridge if you have one. On Android, the browser also needs the "Nearby devices" permission.
+Only one app or bridge can control the amp at a time, and the others can't see it meanwhile. Close the official app, or press Disconnect on the bridge. On Android, the browser also needs the "Nearby devices" permission.
 
 **Why does Connect do nothing in Brave?**\
 Brave turns Web Bluetooth off. Enable `brave://flags/#brave-web-bluetooth-api` and restart the browser.
@@ -56,15 +55,15 @@ Brave turns Web Bluetooth off. Enable `brave://flags/#brave-web-bluetooth-api` a
 The browser forgets it when it closes. In Chrome, enable `chrome://flags/#enable-web-bluetooth-new-permissions-backend` and the app reconnects by itself.
 
 **Why does the equalizer do nothing?**\
-It only affects Bluetooth audio, not AUX. After power-on, the amp also ignores EQ changes until it has played something over Bluetooth. It starts with the Normal preset every time, so save your curve as a profile.
+It only affects Bluetooth audio, not AUX. After power-on, the amp also refuses the presets until it has played something over Bluetooth. It always starts with Normal, so save your curve as a profile.
 
 **Why does the amp start on Bluetooth with an AUX cable plugged in?**\
-It doesn't remember the source. Press AUX in the app or replug the cable. The ESP32 bridge can do this for you.
+It doesn't remember the source. Press AUX in the app or replug the cable. The bridge can switch it for you.
 
-## About
+## For developers
 
-The app was written from a protocol description and tests on a real amp, without code, images or other material from the official app. It is not affiliated with Wuzhi or Jieli.
+- [web/](web/README.md): the web app
+- [bridge/](bridge/docs/development.md): the bridge firmware
+- [docs/](docs/README.md): the amp's Bluetooth protocol, its hardware, and why things are done the way they are
 
-The protocol and test results are in [docs/](docs/). To build or change the app, see [web/docs/development.md](web/docs/development.md).
-
-[MIT license](LICENSE)
+Written from a protocol description and tests on a real amp, without code, images or other material from the official app. Not affiliated with Wuzhi or Jieli. [MIT license](LICENSE)

@@ -444,7 +444,7 @@ void WuzhiAmp::handle_auth_step_(const proto::AuthSession::Step &step) {
   if (this->auth_.done()) {
     this->on_authenticated_();
   } else if (this->auth_.failed()) {
-    // One attempt per connection: the amp ignores a second challenge on the same link (OPEN_QUESTIONS T7).
+    // One attempt per connection: the amp ignores a second challenge on the same link (docs/PROTOCOL.md §4).
     ESP_LOGE(TAG, "auth failed: %s", this->auth_.error().c_str());
     this->fail_and_back_off_();
   } else if (!step.send.empty()) {
@@ -873,7 +873,7 @@ void WuzhiAmp::request_source(size_t index) {
 
 void WuzhiAmp::switch_source_(bool to_aux, const char *why) {
   if (to_aux && this->aux_cable_ != 1) {
-    // The amp ignores the switch without a cable (DECISIONS, "From the EQ test").
+    // The amp ignores the switch without a cable (docs/PROTOCOL.md §8.1).
     ESP_LOGW(TAG, "No AUX cable plugged in; not switching");
     this->publish_source_();
     return;

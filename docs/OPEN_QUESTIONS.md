@@ -32,6 +32,8 @@ What nobody has found out yet. When a question is answered, the result goes to [
 - **B2: does the amp stay on through a restart of the C3 bridge?** The C3 has the same change as the C6 and builds, but was not tried.
 - **B3: why does the speed of a Zigbee update differ from one start of the board to the next?** The same part took 40 or 51 s without Bluetooth and 50 to 70 s with it. One evening 7 % of the blocks got lost for 15 minutes, until the board was restarted.
 
+- **B4 (idea): could the bridge set the pairing code?** It could keep phones from pairing while the amp is on AUX, with a button that opens pairing. The amp restarts after each change.
+
 ## Other Wuzhi models
 
 These need an amp with the feature. The ZK-502MT has none of them.

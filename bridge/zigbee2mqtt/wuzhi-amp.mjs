@@ -1,6 +1,6 @@
 // Zigbee2MQTT converter for wuzhi-amp-c6-zigbee.yaml: gives Home Assistant the same entities as
 // the Wi-Fi bridge. ESPHome's Zigbee has no selects or buttons, so the board only has switches
-// and numbers for them. How to install it: bridge/docs/c6-zigbee.md
+// and numbers for them. How to install it: bridge/docs/zigbee.md
 import {access as ea, presets as e} from 'zigbee-herdsman-converters/lib/exposes';
 import {onOff, setupAttributes} from 'zigbee-herdsman-converters/lib/modernExtend';
 import {getFromLookup, getFromLookupByValue, toNumber} from 'zigbee-herdsman-converters/lib/utils';

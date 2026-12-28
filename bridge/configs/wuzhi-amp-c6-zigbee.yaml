@@ -1,11 +1,11 @@
 # ESP32-C6 Super Mini as a Zigbee bridge to a Wuzhi ZK-502MT amp: Bluetooth LE to the amp,
-# Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi: updates come over Zigbee too. See bridge/docs/c6-zigbee.md.
+# Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi: updates come over Zigbee too. See bridge/docs/zigbee.md.
 #
 # Runs on a C6 Super Mini, built with ESPHome 2026.12.2.
 
 substitutions:
   # Not GPIO4/GPIO5 as on the C3: those are boot strapping pins on the C6.
-  power_relay_pin: GPIO2         # relay or MOSFET driver, see bridge/docs/configuration.md
+  power_relay_pin: GPIO2         # relay or MOSFET driver, see bridge/docs/power.md
   power_relay_inverted: "false"  # "true" if a low pin switches the amp on
   power_button_pin: GPIO3
   # Touch module (TTP223, pin high while touched): INPUT_PULLDOWN and "false".

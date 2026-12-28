@@ -115,7 +115,7 @@ static void test_reassembler() {
   CHECK(fs.size() == 1 && fs[0].opcode == 0x07);
 }
 
-// Shaped like the measured ZK-502MT reply (DEVICE_ID_AND_FIRMWARE.md §5), with a
+// Shaped like the measured ZK-502MT reply (docs/PROTOCOL.md §5), with a
 // made-up address and ID string.
 static Bytes fake_target_info() {
   Bytes p;
@@ -297,12 +297,12 @@ static void test_eq() {
 }
 
 static void test_wuzhi() {
-  CHECK_EQ_STR(to_hex(wuzhi_frame(wuzhi_cmd::MODEL_QUERY)), "aa 01 01 55");  // DEVICE_ID §2.3
+  CHECK_EQ_STR(to_hex(wuzhi_frame(wuzhi_cmd::MODEL_QUERY)), "aa 01 01 55");  // docs/HARDWARE.md §6.2
   CHECK_EQ_STR(to_hex(beep_set_frame(true, 10, 40)), "aa 03 02 01 0a 55");
   CHECK(beep_set_frame(true, 31, 40).empty());  // above 30
   CHECK(beep_set_frame(true, 21, 20).empty());  // above the gain cap
   CHECK(!beep_set_frame(false, 0, 0).empty());
-  // model reply data, DEVICE_ID §2.3: "002" "010" "2203" 01 08 00 04 01 08
+  // model reply data, docs/HARDWARE.md §6.2: "002" "010" "2203" 01 08 00 04 01 08
   ModelInfo m;
   CHECK(parse_model_reply(from_hex("30 30 32 30 31 30 32 32 30 33 01 08 00 04 01 08"), m));
   CHECK_EQ_STR(m.product, "002");

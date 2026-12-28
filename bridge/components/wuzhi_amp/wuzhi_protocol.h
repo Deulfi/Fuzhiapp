@@ -168,7 +168,7 @@ std::vector<std::string> describe_tlvs(const TargetInfo &t, bool include_private
 Bytes sys_info_public_all_payload();
 
 // Gain is the public volume attribute (attr 1). The amp reports 0-30 and ignores 31-40; it
-// does not clamp, so the host must (DECISIONS.md, "From the write tests").
+// does not clamp, so the host must (docs/PROTOCOL.md §6.3).
 constexpr uint8_t VOLUME_ATTR = 0x01;
 constexpr int GAIN_LIMIT_MAX = 40;  // highest cap a user can configure, like the PWA slider
 
@@ -229,8 +229,8 @@ constexpr uint8_t SOURCE_PUSH = 0x21;
 // Wuzhi custom frame AA (n+1) cmd data(n) 55, sent inside opcode 0xFF.
 Bytes wuzhi_frame(uint8_t cmd, const Bytes &data = Bytes{});
 
-// Beep set frame. Beep volume uses the 0-30 scale and gets the same cap as gain (DECISIONS,
-// "Spec §12"). Empty if volume is out of range or above min(cap, 30).
+// Beep set frame. Beep volume uses the 0-30 scale and gets the same cap as gain (docs/DECISIONS.md,
+// "Volume limit"). Empty if volume is out of range or above min(cap, 30).
 Bytes beep_set_frame(bool on, int volume, int cap);
 constexpr int BEEP_VOLUME_MAX = 30;
 
@@ -250,7 +250,7 @@ bool split_wuzhi(const Bytes &p, uint8_t &cmd, Bytes &data);
 
 // -------------------------------------------------------------------- EQ ---
 
-// EQ modes (attr 4), tested on the ZK-502MT (OPEN_QUESTIONS S7).
+// EQ modes (attr 4), tested on the ZK-502MT (docs/PROTOCOL.md §6.3).
 constexpr uint8_t EQ_MODE_COUNT = 7;  // Normal, Rock, Pop, Classical, Jazz, Country, User
 constexpr uint8_t EQ_MODE_USER = 6;
 const char *eq_name(uint8_t mode);
