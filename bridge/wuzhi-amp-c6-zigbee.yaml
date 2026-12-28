@@ -1,0 +1,285 @@
+# ESP32-C6 Super Mini as a Zigbee bridge to a Wuzhi ZK-502MT amp: Bluetooth LE to the amp,
+# Zigbee to Zigbee2MQTT or ZHA. No Wi-Fi: updates come over Zigbee too. See docs/c6-zigbee.md.
+#
+# Runs on a C6 Super Mini, built with ESPHome 2026.12.2.
+
+substitutions:
+  # Not GPIO4/GPIO5 as on the C3: those are boot strapping pins on the C6.
+  power_relay_pin: GPIO2         # relay or MOSFET driver, see docs/configuration.md
+  power_relay_inverted: "false"  # "true" if a low pin switches the amp on
+  power_button_pin: GPIO3
+  # Touch module (TTP223, pin high while touched): INPUT_PULLDOWN and "false".
+  # Push button to GND: INPUT_PULLUP and "true".
+  power_button_mode: INPUT_PULLDOWN
+  power_button_inverted: "false"
+  # Where the component comes from; CI builds the one in this folder (components).
+  component_source: github://Deulfi/Fuzhiapp@esphome-bridge
+
+esphome:
+  name: wuzhi-amp-zigbee
+  friendly_name: Wuzhi Amp Zigbee
+  min_version: 2026.12.0
+  project:
+    name: deulfi.wuzhi-amp-c6-zigbee
+    # Raise this for every update: Zigbee2MQTT only installs a higher version.
+    version: "0.2.3"
+  on_boot:
+    # Set the amp power as "Amp power after restart" says. If only the board has restarted, for
+    # example after an update, it stays as it was.
+    priority: 200
+    then:
+      - lambda: |-
+          int mode = (int) id(amp_power_after_restart).state;
+          auto reason = esp_reset_reason();
+          bool power_cut = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
+          bool on = power_cut && mode != 0 ? mode == 1 : id(amp_power_last);
+          if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
+          id(amp_power_booted) = true;
+
+globals:
+  - id: amp_power_last
+    type: bool
+    restore_value: true
+    initial_value: "true"
+  - id: amp_power_booted
+    type: bool
+    restore_value: false
+    initial_value: "false"
+
+esp32:
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      # BLE and Zigbee share one radio.
+      CONFIG_ESP_COEX_SW_COEXIST_ENABLE: y
+
+external_components:
+  - source: ${component_source}
+    components: [wuzhi_amp, zigbee_ota]
+    refresh: 0s
+
+logger:
+  level: DEBUG
+
+ota:
+  - platform: zigbee_ota
+
+# End device, not a router: a router has to listen all the time, and BLE takes radio time.
+zigbee:
+  id: zb
+  model: wuzhi-amp
+  router: false
+  # All values once more: Zigbee2MQTT ignores them while it interviews the board, which it also does
+  # after an update.
+  on_join:
+    - delay: 60s
+    - zigbee.report: zb
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+ble_client:
+  - mac_address: "00:00:00:00:00:00"
+    id: amp_ble
+
+wuzhi_amp:
+  ble_client_id: amp_ble
+
+# ESPHome's Zigbee knows switches, numbers and sensors, but no selects or buttons: numbers and
+# switches stand in for them. zigbee2mqtt/wuzhi-amp.mjs turns them back into selects and buttons.
+# "report: force" also sends "unknown", takes back a change that the amp couldn't make, and sends
+# the current value after a restart of the board.
+# One fixed endpoint each, so adding an entity later doesn't renumber the others. Names and
+# behaviour as in wuzhi-amp.yaml; endpoint changes also go into that converter. The board's binding
+# table has 16 places; 12 are taken, one for each entity that reports.
+
+button:
+  - platform: wuzhi_amp
+    disconnect_phone:
+      id: amp_disconnect_phone
+      internal: true
+    connect:
+      id: amp_connect
+      internal: true
+    disconnect:
+      id: amp_disconnect
+      internal: true
+    beep:
+      id: amp_beep
+      internal: true
+
+switch:
+  # The pin stays high for as long as the amp is on, also while the board restarts by itself. After
+  # a power cut it starts off, because that state is only kept in RTC memory.
+  - platform: gpio
+    id: amp_power_relay
+    internal: true
+    pin:
+      number: ${power_relay_pin}
+      inverted: ${power_relay_inverted}
+      hold_state: true
+    restore_state:
+      storage: rtc
+    on_state:
+      - lambda: 'if (id(amp_power_booted)) id(amp_power_last) = x;'
+  - platform: wuzhi_amp
+    # Off sends the amp to standby first: it pops loudly if it loses power while running.
+    amp_power:
+      id: amp_power
+      name: Amp power
+      endpoint: 1
+      cluster: on_off
+      report: force
+      relay: amp_power_relay
+    mute:
+      name: Mute
+      endpoint: 2
+      report: force
+    aux_priority:
+      name: AUX priority
+      endpoint: 3
+    auto_connect:
+      name: Auto-connect
+      endpoint: 6
+  # Beep, Disconnect phone audio, Connect and Disconnect are buttons: turn on to press; they
+  # go back off by themselves.
+  - platform: template
+    id: beep_switch
+    name: Beep
+    endpoint: 4
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - button.press: amp_beep
+      - delay: 1s
+      - switch.turn_off: beep_switch
+  - platform: template
+    id: disconnect_phone_switch
+    name: Disconnect phone audio
+    endpoint: 7
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - button.press: amp_disconnect_phone
+      - delay: 1s
+      - switch.turn_off: disconnect_phone_switch
+  - platform: template
+    id: connect_switch
+    name: Connect
+    endpoint: 8
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - button.press: amp_connect
+      - delay: 1s
+      - switch.turn_off: connect_switch
+  # Also turns Auto-connect off, so the web app or vendor app can use the amp. Connect turns it back on.
+  - platform: template
+    id: disconnect_switch
+    name: Disconnect
+    endpoint: 9
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - button.press: amp_disconnect
+      - delay: 1s
+      - switch.turn_off: disconnect_switch
+
+number:
+  - platform: wuzhi_amp
+    gain:
+      name: Gain
+      endpoint: 11
+      report: force
+      max_gain: 30
+    beep_volume:
+      name: Beep volume
+      endpoint: 12
+      report: force
+    # 0 Bluetooth, 1 AUX.
+    source:
+      name: Source
+      endpoint: 5
+      report: force
+    # 0 Normal, 1 Rock, 2 Pop, 3 Classical, 4 Jazz, 5 Country, 6 User. Bluetooth audio only.
+    eq:
+      name: EQ
+      endpoint: 13
+      report: force
+  # 0 last state, 1 on, 2 off.
+  - platform: template
+    id: amp_power_after_restart
+    name: Amp power after restart
+    endpoint: 14
+    min_value: 0
+    max_value: 2
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+
+# 0 off, 1 on. Numbers, because a binary sensor can't be unknown over Zigbee.
+sensor:
+  - platform: template
+    id: aux_cable_number
+    name: AUX cable
+    endpoint: 22
+    report: force
+    update_interval: never
+  - platform: template
+    id: bluetooth_audio_number
+    name: Bluetooth audio
+    endpoint: 23
+    report: force
+    update_interval: never
+
+binary_sensor:
+  - platform: wuzhi_amp
+    connected:
+      name: Amp connected
+      endpoint: 21
+      report: force
+      trigger_on_initial_state: true  # or "off" isn't sent after a restart
+    aux_cable:
+      id: amp_aux_cable
+      internal: true
+      on_state_change:
+        - sensor.template.publish:
+            id: aux_cable_number
+            state: !lambda 'return x.has_value() ? *x : NAN;'
+    bluetooth_audio:
+      id: amp_bluetooth_audio
+      internal: true
+      on_state_change:
+        - sensor.template.publish:
+            id: bluetooth_audio_number
+            state: !lambda 'return x.has_value() ? *x : NAN;'
+  - platform: gpio
+    id: amp_power_button
+    internal: true
+    pin:
+      number: ${power_button_pin}
+      mode: ${power_button_mode}
+      inverted: ${power_button_inverted}
+    filters:
+      - delayed_on: 30ms
+      - delayed_off: 30ms
+    on_press:
+      - switch.toggle: amp_power
+  # Hold the board's BOOT button for 5-30 s and let go: leave the Zigbee network and pair again.
+  - platform: gpio
+    id: boot_button
+    internal: true
+    pin:
+      number: GPIO9
+      mode: INPUT_PULLUP
+      inverted: true
+      ignore_strapping_warning: true
+    on_click:
+      min_length: 5s
+      max_length: 30s
+      then:
+        - zigbee.factory_reset: zb
