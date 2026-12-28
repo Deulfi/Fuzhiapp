@@ -68,9 +68,10 @@ Paths here are from `bridge/`, except the workflow's.
 | `components/wuzhi_amp/{number,select,switch,button,binary_sensor,text_sensor}.py` | Entity platforms. |
 | `components/zigbee_ota/` | Updates over Zigbee, which ESPHome doesn't have: an `ota` platform for any config with `zigbee`. |
 | `tests/test_protocol.cpp` | Host tests for the protocol core. |
-| `configs/wuzhi-amp-lean.yaml`, `configs/wuzhi-amp-web.yaml` | Configs of the public firmware files (Home Assistant only, and with the control page). |
+| `configs/wuzhi-amp-c3-wifi.yaml` | Config of the public ESP32-C3 firmware over Wi-Fi. |
 | `configs/wuzhi-amp.yaml` | Example config for any chip, using the local component. |
 | `configs/power-relay.yaml` | Amp power relay and button (optional hardware), included by the configs. |
+| `configs/pin-settings.yaml` | Relay and button pins that can be changed while running, for the public firmware. |
 | `configs/wuzhi-amp-c6-zigbee.yaml` | Config of the ESP32-C6 firmware over Zigbee, also of the public file. |
 | `zigbee2mqtt/wuzhi-amp.mjs` | Zigbee2MQTT converter for that config: real buttons and selects, as on the Wi-Fi bridge. |
 | `tests/test_converter.mjs` | Checks the converter against the Zigbee config. |
@@ -100,7 +101,7 @@ For something the amp can do, the beep volume is a complete example: search for 
 4. **Write**: one method. If the amp isn't connected or the value isn't known yet, it sends nothing and publishes the old value again.
 5. **Disconnect**: set the value back to unknown in `reset_link_()` and publish it there. The entity keeps the last value for a while: use `publish_number()`, and add it to `publish_values_()` and `forget_values_()`.
 6. **Platform file** (`number.py`, `switch.py`, ...): the key, the schema and the setter call.
-7. **Configs**: `configs/wuzhi-amp.yaml` and `configs/wuzhi-amp-lean.yaml` (the web variant includes it). Also `configs/wuzhi-amp-c6-zigbee.yaml`, with a new endpoint number, and `zigbee2mqtt/wuzhi-amp.mjs`, with a raised `version`. For a button or select, copy how Beep or EQ does it.
+7. **Configs**: `configs/wuzhi-amp.yaml` and `configs/wuzhi-amp-c3-wifi.yaml`. Also `configs/wuzhi-amp-c6-zigbee.yaml`, with a new endpoint number, and `zigbee2mqtt/wuzhi-amp.mjs`, with a raised `version`. For a button or select, copy how Beep or EQ does it.
 8. **Docs**: [controls.md](controls.md), and the table [above](#what-is-sent-and-when).
 
 ## Adding a chip
@@ -156,7 +157,7 @@ tests/test_zigbee_update firmware.bin update.ota
 ## Building
 
 - Own build with the local component: `esphome run configs/wuzhi-amp.yaml` (see [build.md](build.md)).
-- Public firmware locally: `esphome compile configs/wuzhi-amp-lean.yaml`. This fetches the component from GitHub. To build the one in your folder: `esphome -s component_source ../components compile configs/wuzhi-amp-lean.yaml`.
+- Public firmware locally: `esphome compile configs/wuzhi-amp-c3-wifi.yaml`. This fetches the component from GitHub. To build the one in your folder: `esphome -s component_source ../components compile configs/wuzhi-amp-c3-wifi.yaml`.
 - The component needs ESPHome 2026.9 or newer and says so when you validate a config. If you use a newer ESPHome function, raise the version in `components/wuzhi_amp/__init__.py`.
 
 ## CI and releases
@@ -164,13 +165,13 @@ tests/test_zigbee_update firmware.bin update.ota
 `.github/workflows/esphome-firmware.yml` runs on every push to `main` and pull request that changes `bridge/`. It builds the component from the checked-out code, so a fork or pull request tests its own changes.
 
 - `test` runs the host tests and the converter test.
-- `build` builds both public variants for the ESP32-C3 with `esphome/build-action` and keeps the `.bin` files as run artifacts.
+- `build` builds the public firmware for the ESP32-C3 over Wi-Fi with `esphome/build-action` and keeps the `.bin` files as run artifacts.
 - `zigbee` does the same for the ESP32-C6 over Zigbee, makes and tests its update file, and writes the list in which Zigbee2MQTT looks for new versions.
 - `compile` builds `configs/wuzhi-amp.yaml` for the original ESP32, the ESP32-S3 and the ESP32-C6, only to see that they still compile.
 
 A release:
 
-1. Set `version` under `esphome: project:` in `configs/wuzhi-amp-lean.yaml`, `configs/wuzhi-amp-web.yaml` and `configs/wuzhi-amp-c6-zigbee.yaml`. Zigbee2MQTT only installs a higher version.
+1. Set `version` under `esphome: project:` in `configs/wuzhi-amp-c3-wifi.yaml` and `configs/wuzhi-amp-c6-zigbee.yaml`. Zigbee2MQTT only installs a higher version.
 2. Commit and push.
 3. Tag and push the tag:
 
@@ -182,7 +183,7 @@ A release:
    git push origin esphome-vX.Y.Z
    ```
 
-If the tests and the three firmware builds pass, the workflow publishes `wuzhi-amp-{lean,web}-{factory,ota}.bin`, `wuzhi-amp-c6-zigbee-factory.bin`, `wuzhi-amp-c6-zigbee.ota` and `zigbee-updates.json` as a GitHub release.
+If the tests and both firmware builds pass, the workflow publishes `wuzhi-amp-c3-wifi-{factory,ota}.bin`, `wuzhi-amp-c6-zigbee-factory.bin`, `wuzhi-amp-c6-zigbee.ota` and `zigbee-updates.json` as a GitHub release.
 
 ## The old branch
 

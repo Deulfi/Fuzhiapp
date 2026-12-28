@@ -1,0 +1,125 @@
+# Lets the ready-made firmware change the relay and button pins without a new build. What the user
+# has never set stays as in the config. Needs these IDs there: the relay's pin amp_power_relay_pin,
+# the button's pin amp_power_button_pin, and amp_power, amp_power_relay and amp_power_last.
+# In your own build, set the pins in the YAML instead: bridge/docs/build.md, "Relay and button".
+
+substitutions:
+  # The pins to choose from, for an ESP32-C3. Never a strapping (2, 8, 9), flash (11-17),
+  # USB (18, 19) or serial port pin (20, 21): those carry a level while the chip starts.
+  # The board stores the position in the list, so only ever add pins at the end.
+  relay_pins: [None, GPIO0, GPIO1, GPIO3, GPIO4, GPIO5, GPIO6, GPIO7, GPIO10]
+  button_pins: ${relay_pins}
+
+esphome:
+  on_boot:
+    # Before the relay and the button set up their pins (priority 800).
+    - priority: 900
+      then:
+        - lambda: |-
+            // What the user chose, or nullptr. The selects load it themselves only later.
+            auto chosen = [](select::Select *sel) -> const char * {
+              size_t i;
+              auto pref = sel->make_entity_preference<size_t>();
+              return pref.load(&i) && sel->has_index(i) ? sel->option_at(i) : nullptr;
+            };
+            auto *relay = id(amp_power_relay_pin);
+            auto *button = id(amp_power_button_pin);
+            const auto relay_default = relay->get_pin_num(), button_default = button->get_pin_num();
+
+            if (auto *level = chosen(id(relay_level))) relay->set_inverted(strcmp(level, "Low") == 0);
+            if (auto *type = chosen(id(button_type))) {
+              bool touch = strcmp(type, "Touch module") == 0;
+              button->set_inverted(!touch);
+              button->set_flags(gpio::FLAG_INPUT | (touch ? gpio::FLAG_PULLDOWN : gpio::FLAG_PULLUP));
+            }
+
+            // False for "None".
+            auto set_pin = [](esp32::ESP32InternalGPIOPin *pin, const char *name) {
+              if (name == nullptr) return true;
+              if (strcmp(name, "None") == 0) return false;
+              pin->set_pin((gpio_num_t) atoi(name + strlen("GPIO")));
+              return true;
+            };
+            bool has_relay = set_pin(relay, chosen(id(relay_pin)));
+            bool has_button = set_pin(button, chosen(id(button_pin)));
+            if (has_relay && has_button && relay->get_pin() == button->get_pin()) {
+              ESP_LOGE("pins", "Relay and button are on the same pin; ignoring the button");
+              has_button = false;
+            }
+            // Without a pin: switched off electrically, on a default pin that the other one doesn't use.
+            if (!has_relay) {
+              relay->set_flags(gpio::FLAG_NONE);
+              relay->set_pin(has_button && button->get_pin_num() == relay_default ? button_default : relay_default);
+            }
+            if (!has_button) {
+              button->set_flags(gpio::FLAG_NONE);
+              button->set_inverted(false);  // reads as not pressed
+              button->set_pin(relay->get_pin_num() == button_default ? relay_default : button_default);
+            }
+            // A relay pin keeps its level over a restart, also one that is no longer used: let go of it.
+            for (size_t i = 1; i < id(relay_pin)->size(); i++) {
+              auto pin = (gpio_num_t) atoi(id(relay_pin)->option_at(i) + strlen("GPIO"));
+              if (pin != relay->get_pin_num()) gpio_hold_dis(pin);
+            }
+
+select:
+  - platform: template
+    id: relay_pin
+    name: Relay pin
+    icon: mdi:electric-switch
+    entity_category: config
+    options: ${relay_pins}
+    initial_option: ${power_relay_pin}
+    optimistic: true
+    restore_value: true
+    disabled_by_default: true
+  # The level at which the relay board switches the amp on.
+  - platform: template
+    id: relay_level
+    name: Relay on at
+    icon: mdi:electric-switch
+    entity_category: config
+    options: [High, Low]
+    initial_option: '${"Low" if (power_relay_inverted | string | lower) == "true" else "High"}'
+    optimistic: true
+    restore_value: true
+    disabled_by_default: true
+  - platform: template
+    id: button_pin
+    name: Button pin
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    options: ${button_pins}
+    initial_option: ${power_button_pin}
+    optimistic: true
+    restore_value: true
+    disabled_by_default: true
+  - platform: template
+    id: button_type
+    name: Button type
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    options: [Push button to GND, Touch module]
+    initial_option: '${"Push button to GND" if (power_button_inverted | string | lower) == "true" else "Touch module"}'
+    optimistic: true
+    restore_value: true
+    disabled_by_default: true
+
+button:
+  # Turns the amp off without a pop and restarts with the new pins.
+  - platform: template
+    id: apply_pins
+    name: Apply pins
+    icon: mdi:restart
+    entity_category: config
+    disabled_by_default: true
+    on_press:
+      - switch.turn_off: amp_power
+      - wait_until:
+          condition:
+            switch.is_off: amp_power_relay
+          timeout: 5s
+      - lambda: |-
+          // Without a relay there is nothing to turn on again, and "off" would keep the bridge off the amp.
+          if (id(relay_pin).current_option() == "None") id(amp_power_last) = true;
+          App.safe_reboot();

@@ -14,7 +14,15 @@ Optional hardware: a relay or MOSFET that switches the amp's supply, and a push 
 - The relay pin goes high after the first start, so don't connect anything else to it.
 - Don't connect USB while the amp's supply feeds the board: both feed the 5V pin.
 
-For other pins, a relay that switches on a low pin, or the other kind of button, [build the firmware yourself](build.md#4-relay-and-button).
+### Other pins or parts
+
+In the ready-made Wi-Fi version you can change this on the control page, or in Home Assistant after enabling the entities. For the Zigbee version, [build the firmware yourself](zigbee.md#build-it-yourself).
+
+1. Set what differs: **Relay pin**, **Relay on at** (High or Low), **Button pin**, **Button type**. Pick None for a pin you don't use.
+2. Press **Apply pins**. The amp turns off and the board restarts.
+3. Turn Amp power on again. With None as the relay pin, that isn't needed.
+
+The list only has pins that are safe on the ESP32-C3. The settings survive updates. If you go back to version 0.2.3 or older, the relay is on GPIO4 again, so check the wiring first.
 
 ### MOSFET instead of a relay
 

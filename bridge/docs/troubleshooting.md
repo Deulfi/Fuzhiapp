@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Logs: in the Device Builder, the device's Logs button; on the command line, `esphome logs wuzhi-amp.yaml`; with the web variant, the log at the bottom of the board's page. ESPHome's own BLE lines show the amp's Bluetooth address: blank it out before posting a log.
+Logs: in the Device Builder, the device's Logs button; on the command line, `esphome logs wuzhi-amp.yaml`; with the ready-made Wi-Fi version, the log at the bottom of the control page. ESPHome's own BLE lines show the amp's Bluetooth address: blank it out before posting a log.
 
 ## Flashing
 

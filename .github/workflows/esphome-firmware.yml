@@ -1,5 +1,5 @@
 # Tests and builds the bridge from the checked-out code, on pushes and pull requests.
-# build: the public ESP32-C3 firmware as downloadable artifacts. zigbee: the same for the ESP32-C6
+# build: the public ESP32-C3 firmware over Wi-Fi as downloadable artifacts. zigbee: the same for the ESP32-C6
 # over Zigbee, with its update file for Zigbee2MQTT. A tag "esphome-v*" also publishes them as a
 # GitHub release. compile: other chips, only to see that they still build.
 name: ESPHome firmware
@@ -35,28 +35,24 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [lean, web]
     steps:
       - uses: actions/checkout@v4
       - id: esphome
         uses: esphome/build-action@v8.1.0
         with:
-          yaml-file: bridge/configs/wuzhi-amp-${{ matrix.variant }}.yaml
+          yaml-file: bridge/configs/wuzhi-amp-c3-wifi.yaml
           # The component from this checkout, not the one on GitHub.
           substitutions: component_source=../components
-      - name: Name files by variant
+      - name: Name the files
         run: |
           mkdir -p out
           for f in "${{ steps.esphome.outputs.name }}"/*.bin; do
-            cp "$f" "out/wuzhi-amp-${{ matrix.variant }}-$(basename "$f" | sed 's/.*\.\(factory\|ota\)\.bin$/\1/').bin"
+            cp "$f" "out/wuzhi-amp-c3-wifi-$(basename "$f" | sed 's/.*\.\(factory\|ota\)\.bin$/\1/').bin"
           done
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: wuzhi-amp-${{ matrix.variant }}
+          name: wuzhi-amp-c3-wifi
           path: out/*.bin
 
   zigbee:
@@ -121,4 +117,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "ESP32 bridge $GITHUB_REF_NAME" \
-            --notes "Firmware for an ESP32-C3 Super Mini (lean, web) and an ESP32-C6 Super Mini (c6-zigbee). factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. c6-zigbee.ota: update through Zigbee2MQTT. lean: Home Assistant only. web: adds a control page on the board."
+            --notes "Firmware for an ESP32-C3 Super Mini (c3-wifi, replaces lean and web) and an ESP32-C6 Super Mini (c6-zigbee). factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. c6-zigbee.ota: update through Zigbee2MQTT."

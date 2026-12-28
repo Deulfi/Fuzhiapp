@@ -54,6 +54,7 @@ switch:
     id: amp_power_relay
     internal: true
     pin:
+      id: amp_power_relay_pin
       number: ${power_relay_pin}
       inverted: ${power_relay_inverted}
       hold_state: true
@@ -92,6 +93,7 @@ binary_sensor:
     id: amp_power_button
     name: Amp power button
     pin:
+      id: amp_power_button_pin
       number: ${power_button_pin}
       mode: ${power_button_mode}
       inverted: ${power_button_inverted}
