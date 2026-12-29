@@ -5,6 +5,7 @@
 
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
+#include "esp_attr.h"
 #include "esp_zigbee.h"
 #include "ezbee/af.h"
 #include "ezbee/zcl/cluster/custom.h"
@@ -26,6 +27,10 @@ static const struct {
   uint16_t image_type;
   uint32_t version;
 } FILE_ID = {"ZIGBEE_OTA:", 0x131B, 0x5A4B, ZIGBEE_OTA_VERSION};
+
+// Restarts by ReportWatch, over a restart. Random after a power cut, hence the mark.
+static const uint32_t RESTARTS_MARK = 0x5A4B0000;
+static RTC_NOINIT_ATTR uint32_t marked_restarts;
 
 static ZigbeeOta *component;
 static ezb_zcl_core_action_callback_t esphome_handler;
@@ -55,6 +60,7 @@ ZigbeeOta::ZigbeeOta() { component = this; }
 
 void ZigbeeOta::setup() {
   this->set_timeout(60 * 1000, [this]() { this->ask_(); });
+  this->zigbee_->add_on_join_callback([this](bool) { this->joined_at_ = millis(); });  // after a rejoin too
 }
 
 void ZigbeeOta::dump_config() { ESP_LOGCONFIG(TAG, "Updates over Zigbee: this is version %d", ZIGBEE_OTA_VERSION); }
@@ -176,6 +182,17 @@ ezb_zcl_status_t ZigbeeOta::fail_(const char *why, ezb_zcl_status_t status) {
   return EZB_ZCL_STATUS_ABORT;
 }
 
+void ZigbeeOta::on_report_sent(bool acknowledged) {
+  uint8_t restarts = (marked_restarts & 0xFFFFFF00) == RESTARTS_MARK ? marked_restarts : 0;
+  const bool restart = this->report_watch_.restart_after(acknowledged, millis(), this->joined_at_, restarts);
+  marked_restarts = RESTARTS_MARK | restarts;
+  if (!restart) return;
+  this->defer([]() {
+    ESP_LOGW(TAG, "The coordinator gets no reports through this router: restarting to join through another one");
+    App.safe_reboot();
+  });
+}
+
 void ZigbeeOta::stop_() {
   if (this->backend_ != nullptr) {
     this->backend_->abort();
@@ -193,6 +210,7 @@ extern "C" {
 
 ezb_err_t __real_ezb_af_device_desc_register(ezb_af_device_desc_t device);
 void __real_ezb_zcl_core_action_handler_register(ezb_zcl_core_action_callback_t handler);
+ezb_err_t __real_ezb_zcl_report_attr_cmd_req(const ezb_zcl_report_attr_cmd_t *cmd_req);
 
 // ESPHome registers the device with all its endpoints: add the update client to the first one.
 ezb_err_t __wrap_ezb_af_device_desc_register(ezb_af_device_desc_t device) {
@@ -216,6 +234,13 @@ void __wrap_ezb_zcl_core_action_handler_register(ezb_zcl_core_action_callback_t 
   esphome_handler = handler;
   __real_ezb_zcl_core_action_handler_register(on_action);
   ezb_zcl_raw_command_handler_register(on_frame);
+}
+
+// ESPHome doesn't ask what became of its reports.
+ezb_err_t __wrap_ezb_zcl_report_attr_cmd_req(const ezb_zcl_report_attr_cmd_t *cmd_req) {
+  ezb_zcl_report_attr_cmd_t cmd = *cmd_req;
+  cmd.cmd_ctrl.cnf_ctx.cb = [](ezb_zcl_cmd_cnf_t *cnf, void *) { component->on_report_sent(cnf->status == 0); };
+  return __real_ezb_zcl_report_attr_cmd_req(&cmd);
 }
 }
 

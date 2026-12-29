@@ -66,7 +66,7 @@ Paths here are from `bridge/`, except the workflow's.
 | `components/wuzhi_amp/wuzhi_amp.h/.cpp` | The ESPHome component: `ble_client` node, BLE scan listener, connection state machine, entities. |
 | `components/wuzhi_amp/__init__.py` | Component schema and code generation. |
 | `components/wuzhi_amp/{number,select,switch,button,binary_sensor,text_sensor}.py` | Entity platforms. |
-| `components/zigbee_ota/` | Updates over Zigbee, which ESPHome doesn't have: an `ota` platform for any config with `zigbee`. |
+| `components/zigbee_ota/` | Updates over Zigbee, which ESPHome doesn't have: an `ota` platform for any config with `zigbee`. Also restarts the board when no report gets through (`report_watch.h`). |
 | `tests/test_protocol.cpp` | Host tests for the protocol core. |
 | `configs/wuzhi-amp-c3-wifi.yaml`, `configs/wuzhi-amp-c6-wifi.yaml` | Configs of the public firmware over Wi-Fi: the chip and its pins. |
 | `configs/wifi.yaml` | Everything else of these two. |
@@ -78,6 +78,7 @@ Paths here are from `bridge/`, except the workflow's.
 | `tests/test_converter.mjs` | Checks the converter against the Zigbee config. |
 | `tools/zigbee_update_file.py` | Makes the update file for Zigbee2MQTT out of the C6 firmware. |
 | `tests/test_zigbee_update.cpp` | Checks that the board gets the firmware back out of that file. |
+| `tests/test_report_watch.cpp` | Checks when lost reports make the board restart. |
 | `configs/secrets.example.yaml` | Template for `secrets.yaml`. |
 | `.github/workflows/esphome-firmware.yml` | Runs the tests, builds the firmware files and releases. |
 
@@ -142,6 +143,16 @@ node tests/test_converter.mjs
 ```
 
 It checks that the converter and `configs/wuzhi-amp-c6-zigbee.yaml` have the same names on the same endpoints, and that every value gets to the board and back.
+
+When lost reports make the board restart, also from `bridge/`:
+
+```sh
+g++ -std=c++17 -Wall -Wextra -Icomponents/zigbee_ota tests/test_report_watch.cpp -o tests/test_report_watch
+```
+
+```sh
+tests/test_report_watch
+```
 
 The update file for Zigbee2MQTT, also from `bridge/`, with the OTA file of a C6 build:
 

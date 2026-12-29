@@ -7,6 +7,7 @@ from esphome.components.ota import (
     ota_to_code,
     request_ota_component_state_listeners,
 )
+from esphome.components.zigbee.const import CONF_ZIGBEE_ID, ZigbeeComponent
 import esphome.config_validation as cv
 from esphome.const import CONF_ESPHOME, CONF_ID, CONF_PROJECT, CONF_VERSION
 from esphome.core import CORE, coroutine_with_priority
@@ -18,9 +19,12 @@ DEPENDENCIES = ["zigbee"]
 ZigbeeOta = cg.esphome_ns.namespace("zigbee_ota").class_("ZigbeeOta", OTAComponent)
 
 CONFIG_SCHEMA = cv.All(
-    BASE_OTA_SCHEMA.extend({cv.GenerateID(): cv.declare_id(ZigbeeOta)}).extend(
-        cv.COMPONENT_SCHEMA
-    ),
+    BASE_OTA_SCHEMA.extend(
+        {
+            cv.GenerateID(): cv.declare_id(ZigbeeOta),
+            cv.GenerateID(CONF_ZIGBEE_ID): cv.use_id(ZigbeeComponent),
+        }
+    ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
 )
 
@@ -48,10 +52,12 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 async def to_code(config):
     cg.add_define("ZIGBEE_OTA_VERSION", file_version(CORE.config))
     # ESPHome's Zigbee can't be extended with a cluster, so the linker puts our functions in
-    # front of these two of the Zigbee library.
+    # front of these three of the Zigbee library.
     cg.add_build_flag("-Wl,--wrap=ezb_af_device_desc_register")
     cg.add_build_flag("-Wl,--wrap=ezb_zcl_core_action_handler_register")
+    cg.add_build_flag("-Wl,--wrap=ezb_zcl_report_attr_cmd_req")
     request_ota_component_state_listeners()
     var = cg.new_Pvariable(config[CONF_ID])
     await ota_to_code(var, config)
     await cg.register_component(var, config)
+    cg.add(var.set_zigbee(await cg.get_variable(config[CONF_ZIGBEE_ID])))

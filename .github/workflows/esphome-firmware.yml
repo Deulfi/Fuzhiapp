@@ -26,6 +26,10 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Ibridge/components/wuzhi_amp bridge/tests/test_protocol.cpp \
             bridge/components/wuzhi_amp/wuzhi_protocol.cpp -o bridge/tests/test_protocol
           bridge/tests/test_protocol
+      - name: Report watch test
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Ibridge/components/zigbee_ota bridge/tests/test_report_watch.cpp -o bridge/tests/test_report_watch
+          bridge/tests/test_report_watch
       - uses: actions/setup-node@v4
         with:
           node-version: 24

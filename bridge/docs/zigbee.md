@@ -72,6 +72,8 @@ ZHA, and Zigbee2MQTT without the converter, show what is on the board:
 
 The board reports changes by itself. It sends the pin settings only once, about a minute after it has started.
 
+Some Zigbee routers take the board in but don't pass its reports on: it still obeys, but its entities stay as they were. The board then restarts after about a minute, up to three times in a row, to join through another router. The amp keeps playing.
+
 ## Build it yourself
 
 Use [`wuzhi-amp-c6-zigbee.yaml`](../configs/wuzhi-amp-c6-zigbee.yaml) with ESPHome 2026.12 or newer. Pins and the kind of button are at the top. Flash the first build over USB.
