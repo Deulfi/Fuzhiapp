@@ -28,8 +28,15 @@ const number = (endpoint, label, max, ha) =>
 const sensor = (endpoint, cluster, label, ha) =>
     entity(endpoint, cluster, label, (name) => e.binary(name, ea.STATE_GET, 'ON', 'OFF'), ON_OFF, ha);
 
-// Endpoints as in the YAML. Names, options, icons and categories as in bridge/components/wuzhi_amp/*.py
-// and bridge/configs/power-relay.yaml.
+const pins = (...numbers) => ['None', ...numbers.map((n) => `GPIO${n}`)];
+// Only read, not reported: the board's binding table has no room for these.
+const setting = (endpoint, label, options, icon) => ({
+    ...select(endpoint, label, options, {icon, entityCategory: 'config', enabledByDefault: false}),
+    isSetting: true,
+});
+
+// Endpoints as in the YAML. Names, options, icons and categories as in bridge/components/wuzhi_amp/*.py,
+// bridge/configs/power-relay.yaml and bridge/configs/pin-settings.yaml.
 const entities = [
     toggle(2, 'Mute', {icon: 'mdi:volume-off'}),
     toggle(3, 'AUX priority', {icon: 'mdi:priority-high'}),
@@ -39,6 +46,7 @@ const entities = [
     button(7, 'Disconnect phone audio', {icon: 'mdi:bluetooth-off'}),
     button(8, 'Connect', {icon: 'mdi:bluetooth-connect', entityCategory: 'config'}),
     button(9, 'Disconnect', {icon: 'mdi:link-off', entityCategory: 'config'}),
+    button(10, 'Apply pins', {icon: 'mdi:restart', entityCategory: 'config', enabledByDefault: false}),
     number(11, 'Gain', 30, {icon: 'mdi:volume-high'}),
     number(12, 'Beep volume', 30, {icon: 'mdi:volume-low', entityCategory: 'config'}),
     select(13, 'EQ', ['Normal', 'Rock', 'Pop', 'Classical', 'Jazz', 'Country', 'User'], {icon: 'mdi:equalizer'}),
@@ -47,11 +55,14 @@ const entities = [
         entityCategory: 'config',
         enabledByDefault: false,
     }),
+    setting(15, 'Relay pin', pins(0, 1, 2, 3, 7, 14), 'mdi:electric-switch'),
+    setting(16, 'Relay on at', ['High', 'Low'], 'mdi:electric-switch'),
+    setting(17, 'Button pin', pins(0, 1, 2, 3, 6, 7, 14, 18, 19, 20, 21, 22, 23), 'mdi:gesture-tap-button'),
+    setting(18, 'Button type', ['Push button to GND', 'Touch module'], 'mdi:gesture-tap-button'),
     sensor(21, 'genBinaryInput', 'Amp connected', {deviceClass: 'connectivity'}),
     sensor(22, 'genAnalogInput', 'AUX cable', {deviceClass: 'plug', icon: 'mdi:audio-input-rca'}),
     sensor(23, 'genAnalogInput', 'Bluetooth audio', {deviceClass: 'connectivity', icon: 'mdi:bluetooth-audio'}),
 ];
-const byName = (name) => entities.find((x) => x.name === name);
 
 const bridge = {
     isModernExtend: true,
@@ -68,27 +79,28 @@ const bridge = {
             return {[x.name]: x.values ? getFromLookupByValue(raw, x.values) : raw};
         },
     })),
-    toZigbee: [
-        {
-            key: entities.map((x) => x.name),
-            convertSet: async (_, key, value, meta) => {
-                const x = byName(key);
-                const raw = x.values ? getFromLookup(value, x.values) : toNumber(value, key);
-                await meta.device.getEndpoint(x.endpoint).write(x.cluster, {presentValue: raw});
-                if (!x.isButton) return {state: {[key]: x.values ? getFromLookupByValue(raw, x.values) : raw}};
-            },
-            convertGet: async (_, key, meta) => {
-                const x = byName(key);
-                await meta.device.getEndpoint(x.endpoint).read(x.cluster, ['presentValue']);
-            },
+    // One each: Zigbee2MQTT uses a converter only once per message, so a shared one would drop all but the first value.
+    toZigbee: entities.map((x) => ({
+        key: [x.name],
+        convertSet: async (_, key, value, meta) => {
+            const raw = x.values ? getFromLookup(value, x.values) : toNumber(value, key);
+            await meta.device.getEndpoint(x.endpoint).write(x.cluster, {presentValue: raw});
+            if (!x.isButton) return {state: {[key]: x.values ? getFromLookupByValue(raw, x.values) : raw}};
         },
-    ],
+        convertGet: async (_, key, meta) => {
+            await meta.device.getEndpoint(x.endpoint).read(x.cluster, ['presentValue']);
+        },
+    })),
     configure: [
         async (device, coordinator) => {
-            for (const x of entities.filter((x) => !x.isButton)) {
+            for (const x of entities.filter((x) => !x.isButton && !x.isSetting)) {
                 await setupAttributes(device.getEndpoint(x.endpoint), coordinator, x.cluster, [
                     {attribute: 'presentValue', min: 'MIN', max: 'MAX', change: 1},
                 ]);
+            }
+            // "?": a board with an older version doesn't have them.
+            for (const x of entities.filter((x) => x.isSetting)) {
+                await device.getEndpoint(x.endpoint)?.read(x.cluster, ['presentValue']);
             }
         },
     ],
@@ -100,7 +112,7 @@ export default {
     vendor: 'ESPHome',
     description: 'Bluetooth bridge for Wuzhi amplifiers',
     // Raise this when an entity is added or changes its cluster: Zigbee2MQTT then sets the board up again by itself.
-    version: '0.0.4',
+    version: '0.0.5',
     extend: [onOff({powerOnBehavior: false, homeassistant: {name: 'Amp power', icon: 'mdi:power'}}), bridge],
     ota: true,
 };

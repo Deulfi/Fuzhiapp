@@ -53,7 +53,7 @@ openssl rand -base64 32
 
 ## 3. Your board
 
-Set `chip` at the top of the config. The bridge has no code for a particular chip, but only the ESP32-C3 has been tested with an amp over Wi-Fi.
+Set `chip` at the top of the config. The bridge has no code for a particular chip, but only the ESP32-C3 and ESP32-C6 have been tested with an amp over Wi-Fi.
 
 | Chip | `chip` | Pins for relay and button | Notes |
 |---|---|---|---|
@@ -92,7 +92,9 @@ substitutions:
   power_button_inverted: "true"      # touch module: "false"
 ```
 
-If you move the relay to another pin later, unplug the board once after that update. Until then the old pin keeps its level.
+If your config has its own `on_boot`, write it as a list (`- priority: ...`). Otherwise it replaces the one in the package, and the relay is no longer set after a restart.
+
+If you move the relay to another pin later, unplug the board once after that update. Until then the old pin keeps its level. (The ready-made firmware, which can [change pins while running](power.md#other-pins-or-parts), takes care of that itself.)
 
 If you already have a switch that cuts the amp's power, put `amp_power` in front of it instead of using the package. `hold_state` and `storage: rtc` keep the amp on while the board restarts:
 

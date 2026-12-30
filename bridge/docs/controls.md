@@ -1,6 +1,6 @@
 # Controls
 
-What each entity does. The names are the same in Home Assistant, on the control page and over Zigbee; the Zigbee version leaves out [a few](zigbee.md#entities). Amp power, its button and "Amp power after restart" are in [power.md](power.md).
+What each entity does. The names are the same in Home Assistant, on the control page and over Zigbee; the Zigbee version leaves out [a few](zigbee.md#entities). Amp power, its button and pins, and "Amp power after restart" are in [power.md](power.md).
 
 In your own build every entity is optional. [`wuzhi-amp.yaml`](../configs/wuzhi-amp.yaml) has them all with their keys. Leave out what you don't need, and the bridge also skips the reads that only that entity needs.
 
@@ -17,8 +17,9 @@ In your own build every entity is optional. [`wuzhi-amp.yaml`](../configs/wuzhi-
 | Forget amp | button | forgets the stored amp and takes the next one found. Does nothing if your config sets `mac_address` |
 | [Amp connected, AUX cable, Bluetooth audio](#sensors) | binary sensors | |
 | Amp firmware, Amp protocol | text sensors | versions the amp reports |
+| [Control page](#control-page) | switch | turns the board's own web page off. Ready-made Wi-Fi version only |
 
-While the amp isn't connected, changes are ignored.
+While the amp isn't connected, changes to the amp are ignored.
 
 ## Source
 
@@ -81,3 +82,9 @@ Drops the Bluetooth audio of a phone or computer. That only works on Bluetooth, 
 - **Bluetooth audio:** a phone or computer is connected for audio. The bridge reads it every 30 s and after each source change. After a switch to Bluetooth it can be on too early, because the amp already reports a device while it is still looking for the last one.
 
 Without a connection, all values stay on display while the amp is off, and for 30 s after a power-on or a lost connection. Then they turn unknown; after Disconnect they do so at once.
+
+## Control page
+
+The ready-made Wi-Fi version has a web page with all controls. It has no password: anyone in your network can use it, and upload firmware to the board.
+
+Turn Control page off if you only use Home Assistant. It stays off after a restart. Only Home Assistant can turn it on again, so the switch works only while Home Assistant is connected. The page then also can't take updates; turn it on for that.

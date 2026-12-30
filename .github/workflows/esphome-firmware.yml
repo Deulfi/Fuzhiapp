@@ -1,7 +1,8 @@
 # Tests and builds the bridge from the checked-out code, on pushes and pull requests.
-# build: the public ESP32-C3 firmware as downloadable artifacts. zigbee: the same for the ESP32-C6
-# over Zigbee, with its update file for Zigbee2MQTT. A tag "esphome-v*" also publishes them as a
-# GitHub release. compile: other chips, only to see that they still build.
+# build: the public firmware over Wi-Fi for the ESP32-C3 and ESP32-C6 as downloadable artifacts.
+# zigbee: the same for the ESP32-C6 over Zigbee, with its update file for Zigbee2MQTT. A tag
+# "esphome-v*" also publishes them as a GitHub release. compile: other chips, only to see that they
+# still build.
 name: ESPHome firmware
 
 on:
@@ -25,6 +26,10 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Ibridge/components/wuzhi_amp bridge/tests/test_protocol.cpp \
             bridge/components/wuzhi_amp/wuzhi_protocol.cpp -o bridge/tests/test_protocol
           bridge/tests/test_protocol
+      - name: Report watch test
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Ibridge/components/zigbee_ota bridge/tests/test_report_watch.cpp -o bridge/tests/test_report_watch
+          bridge/tests/test_report_watch
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -36,27 +41,26 @@ jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false
       matrix:
-        variant: [lean, web]
+        firmware: [wuzhi-amp-c3-wifi, wuzhi-amp-c6-wifi]
     steps:
       - uses: actions/checkout@v4
       - id: esphome
         uses: esphome/build-action@v8.1.0
         with:
-          yaml-file: bridge/configs/wuzhi-amp-${{ matrix.variant }}.yaml
+          yaml-file: bridge/configs/${{ matrix.firmware }}.yaml
           # The component from this checkout, not the one on GitHub.
           substitutions: component_source=../components
-      - name: Name files by variant
+      - name: Name the files
         run: |
           mkdir -p out
           for f in "${{ steps.esphome.outputs.name }}"/*.bin; do
-            cp "$f" "out/wuzhi-amp-${{ matrix.variant }}-$(basename "$f" | sed 's/.*\.\(factory\|ota\)\.bin$/\1/').bin"
+            cp "$f" "out/${{ matrix.firmware }}-$(basename "$f" | sed 's/.*\.\(factory\|ota\)\.bin$/\1/').bin"
           done
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: wuzhi-amp-${{ matrix.variant }}
+          name: ${{ matrix.firmware }}
           path: out/*.bin
 
   zigbee:
@@ -121,4 +125,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "ESP32 bridge $GITHUB_REF_NAME" \
-            --notes "Firmware for an ESP32-C3 Super Mini (lean, web) and an ESP32-C6 Super Mini (c6-zigbee). factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. c6-zigbee.ota: update through Zigbee2MQTT. lean: Home Assistant only. web: adds a control page on the board."
+            --notes "Firmware for an ESP32-C3 Super Mini (c3-wifi, replaces lean and web) and an ESP32-C6 Super Mini (c6-wifi or c6-zigbee). factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. c6-zigbee.ota: update through Zigbee2MQTT."

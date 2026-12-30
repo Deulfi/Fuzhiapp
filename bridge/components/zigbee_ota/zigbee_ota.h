@@ -6,8 +6,10 @@
 #include <atomic>
 
 #include "esphome/components/ota/ota_backend_factory.h"
+#include "esphome/components/zigbee/zigbee_esp32.h"
 #include "ezbee/zcl/zcl_core.h"
 #include "ezbee/zcl/cluster/ota_upgrade.h"
+#include "report_watch.h"
 #include "update_file.h"
 
 namespace esphome::zigbee_ota {
@@ -20,10 +22,12 @@ class ZigbeeOta : public ota::OTAComponent {
   void setup() override;
   void loop() override;
   void dump_config() override;
+  void set_zigbee(zigbee::ZigbeeComponent *zigbee) { this->zigbee_ = zigbee; }
 
   // In the Zigbee task.
   bool is_repeated(const ezb_zcl_raw_frame_t &answer) const;
   ezb_zcl_status_t on_progress(const ezb_zcl_ota_upgrade_client_progress_message_t &message);
+  void on_report_sent(bool acknowledged);
 
  protected:
   void ask_();
@@ -39,6 +43,10 @@ class ZigbeeOta : public ota::OTAComponent {
   uint32_t log_at_{0};
   std::atomic<uint32_t> last_block_{0};  // millis(), 0 while no update is running
   bool verified_{false};
+
+  zigbee::ZigbeeComponent *zigbee_{nullptr};
+  std::atomic<uint32_t> joined_at_{0};
+  ReportWatch report_watch_;
 };
 
 }  // namespace esphome::zigbee_ota

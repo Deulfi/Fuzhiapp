@@ -1,0 +1,26 @@
+# Public firmware for an ESP32-C3 Super Mini as a BLE bridge to a Wuzhi ZK-502MT amp, over Wi-Fi.
+# Everything that doesn't depend on the chip is in wifi.yaml.
+
+substitutions:
+  # The pins to choose from later. Never a strapping (2, 8, 9), flash (11-17), USB (18, 19) or
+  # serial port pin (20, 21): those carry a level while the chip starts.
+  # The board stores the position in the list, so only ever add pins at the end.
+  relay_pins: [None, GPIO0, GPIO1, GPIO3, GPIO4, GPIO5, GPIO6, GPIO7, GPIO10]
+  button_pins: ${relay_pins}
+
+packages:
+  wifi: !include wifi.yaml
+
+esphome:
+  project:
+    name: deulfi.wuzhi-amp-bridge
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+
+# Lets "Take control" in the ESPHome Device Builder turn this into an editable config.
+dashboard_import:
+  package_import_url: github://Deulfi/Fuzhiapp/bridge/configs/wuzhi-amp-c3-wifi.yaml@main
+  import_full_config: false

@@ -1,0 +1,10 @@
+# For firmware on an ESP32-C6. Both C6 configs include it.
+esphome:
+  includes:
+    - <esp_private/esp_modem_clock.h>
+  # A list, like every on_boot next to it: ESPHome adds up lists, but replaces anything else.
+  on_boot:
+    - priority: 1000  # before Bluetooth (350) switches the radio on
+      then:
+        # After a USB flash the Zigbee radio is still on, and writes what it receives into this firmware's memory.
+        - lambda: modem_clock_module_mac_reset(PERIPH_IEEE802154_MODULE);

@@ -22,4 +22,5 @@ bridge/configs/.gitignore
 # host test binaries
 bridge/tests/test_protocol
 bridge/tests/test_zigbee_update
+bridge/tests/test_report_watch
 bridge/tests/*.exe

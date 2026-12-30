@@ -1,15 +1,15 @@
-# Public firmware for an ESP32-C3 Super Mini as a BLE bridge to a Wuzhi ZK-502MT amp.
+# What the public Wi-Fi firmwares have in common: wuzhi-amp-c3-wifi.yaml and wuzhi-amp-c6-wifi.yaml
+# include it and add the chip, its pins and their own address for "Take control".
 # No secrets: Wi-Fi is set up while flashing (web.esphome.io) or through the
 # "Wuzhi Amp Bridge Setup" hotspot, and Home Assistant sets the encryption key when it adopts
-# the device. The amp is found automatically. See bridge/README.md.
-#
-# Lean variant: Home Assistant only, no web page. wuzhi-amp-web.yaml adds the web page.
+# the device. The amp is found automatically. The control page on the board
+# (http://wuzhi-amp-bridge-xxxxxx.local) works without Home Assistant. See bridge/README.md.
 
 substitutions:
   name: wuzhi-amp-bridge
   friendly_name: Wuzhi Amp Bridge
   # Where the component comes from. To build the one in bridge/components instead, as CI does:
-  # esphome -s component_source ../components compile wuzhi-amp-lean.yaml
+  # esphome -s component_source ../components compile wuzhi-amp-c3-wifi.yaml
   component_source:
     type: git
     url: https://github.com/Deulfi/Fuzhiapp
@@ -17,8 +17,10 @@ substitutions:
     path: bridge/components
 
 packages:
-  # Amp power relay and button on GPIO4 and GPIO5 (optional hardware, see bridge/docs/power.md).
+  # Amp power relay and button (optional hardware, see bridge/docs/power.md).
   power_relay: !include power-relay.yaml
+  # Other pins without a new build.
+  pin_settings: !include pin-settings.yaml
 
 esphome:
   name: ${name}
@@ -26,22 +28,16 @@ esphome:
   # Each board gets its own name (wuzhi-amp-a1b2c3), so several can coexist.
   name_add_mac_suffix: true
   project:
-    name: deulfi.wuzhi-amp-bridge
     version: "0.2.3"
-
-esp32:
-  board: esp32-c3-devkitm-1
-  framework:
-    type: esp-idf
+  on_boot:
+    # After the web server has started (priority 249), before Wi-Fi connects.
+    - priority: 200
+      then:
+        - lambda: 'if (!id(control_page).state) web_server_base::global_web_server_base->deinit();'
 
 external_components:
   - source: ${component_source}
     components: [wuzhi_amp]
-
-# Lets "Take control" in the ESPHome Device Builder turn this into an editable config.
-dashboard_import:
-  package_import_url: github://Deulfi/Fuzhiapp/bridge/configs/wuzhi-amp-lean.yaml@main
-  import_full_config: false
 
 logger:
   level: INFO
@@ -49,6 +45,8 @@ logger:
 api:
   # No key here: Home Assistant provisions one when it adopts the device.
   encryption: {}
+  # Without this, the board restarts every 15 minutes while Home Assistant isn't connected.
+  reboot_timeout: 0s
 
 ota:
   # No encryption block: with a runtime-provisioned api key ESPHome uses that key for OTA
@@ -62,6 +60,10 @@ wifi:
 captive_portal:
 
 improv_serial:
+
+web_server:
+  port: 80
+  version: 3
 
 esp32_ble_tracker:
   scan_parameters:
@@ -120,6 +122,28 @@ binary_sensor:
       name: Amp connected
 
 switch:
+  # Off: no page and no firmware upload over the network, also after a restart. During setup the
+  # actions only store the state; on_boot then stops the web server.
+  - platform: template
+    id: control_page
+    name: Control page
+    icon: mdi:web
+    entity_category: config
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - lambda: |-
+          if (App.is_setup_complete() && !id(control_page).state) web_server_base::global_web_server_base->init();
+          id(control_page).publish_state(true);
+    turn_off_action:
+      - lambda: |-
+          if (App.is_setup_complete() && id(control_page).state) {
+            if (!api::global_api_server->is_connected()) {
+              ESP_LOGW("page", "Control page stays on: only Home Assistant could turn it on again, and it isn't connected");
+              return;
+            }
+            web_server_base::global_web_server_base->deinit();
+          }
+          id(control_page).publish_state(false);
   - platform: wuzhi_amp
     aux_priority:
       name: AUX priority

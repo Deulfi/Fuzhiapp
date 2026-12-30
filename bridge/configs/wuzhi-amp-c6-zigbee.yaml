@@ -12,12 +12,24 @@ substitutions:
   # Push button to GND: INPUT_PULLUP and "true".
   power_button_mode: INPUT_PULLDOWN
   power_button_inverted: "false"
+  # The pins to choose from later. Never a strapping (4, 5, 8, 9, 15), flash (24-30), USB (12, 13)
+  # or serial port pin (16, 17). For the relay also none that can carry a level while the chip
+  # starts: not 6 (JTAG) and not 18-23 (SDIO).
+  # The board stores the position in the list, so only ever add pins at the end.
+  relay_pins: [None, GPIO0, GPIO1, GPIO2, GPIO3, GPIO7, GPIO14]
+  button_pins: [None, GPIO0, GPIO1, GPIO2, GPIO3, GPIO6, GPIO7, GPIO14, GPIO18, GPIO19, GPIO20, GPIO21, GPIO22, GPIO23]
   # Where the component comes from; CI builds the one in the checkout (../components).
   component_source:
     type: git
     url: https://github.com/Deulfi/Fuzhiapp
     ref: main
     path: bridge/components
+
+packages:
+  # Other pins without a new build. Its selects and its button aren't visible over Zigbee: the
+  # numbers on endpoints 15-18 and the switch on endpoint 10 stand in for them.
+  pin_settings: !include pin-settings.yaml
+  radio_reset: !include c6-radio-reset.yaml
 
 esphome:
   name: wuzhi-amp-zigbee
@@ -27,18 +39,26 @@ esphome:
     name: deulfi.wuzhi-amp-c6-zigbee
     # Raise this for every update: Zigbee2MQTT only installs a higher version.
     version: "0.2.3"
+  # A list, like every on_boot next to it: ESPHome adds up lists, but replaces anything else.
   on_boot:
+    # The pin settings as stored, before Zigbee reads the numbers (priority 300).
+    - priority: 700
+      then:
+        - component.update: relay_pin_number
+        - component.update: relay_level_number
+        - component.update: button_pin_number
+        - component.update: button_type_number
     # Set the amp power as "Amp power after restart" says. If only the board has restarted, for
     # example after an update, it stays as it was.
-    priority: 200
-    then:
-      - lambda: |-
-          int mode = (int) id(amp_power_after_restart).state;
-          auto reason = esp_reset_reason();
-          bool power_cut = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
-          bool on = power_cut && mode != 0 ? mode == 1 : id(amp_power_last);
-          if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
-          id(amp_power_booted) = true;
+    - priority: 200
+      then:
+        - lambda: |-
+            int mode = (int) id(amp_power_after_restart).state;
+            auto reason = esp_reset_reason();
+            bool power_cut = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
+            bool on = power_cut && mode != 0 ? mode == 1 : id(amp_power_last);
+            if (on) id(amp_power).turn_on(); else id(amp_power).turn_off();
+            id(amp_power_booted) = true;
 
 globals:
   - id: amp_power_last
@@ -98,7 +118,8 @@ wuzhi_amp:
 # the current value after a restart of the board.
 # One fixed endpoint each, so adding an entity later doesn't renumber the others. Names and
 # behaviour as in wuzhi-amp.yaml; endpoint changes also go into that converter. The board's binding
-# table has 16 places; 12 are taken, one for each entity that reports.
+# table has 16 places; 12 are taken, one for each entity that reports. The pin settings don't:
+# the converter reads them, and on_join sends them once.
 
 button:
   - platform: wuzhi_amp
@@ -122,6 +143,7 @@ switch:
     id: amp_power_relay
     internal: true
     pin:
+      id: amp_power_relay_pin
       number: ${power_relay_pin}
       inverted: ${power_relay_inverted}
       hold_state: true
@@ -148,8 +170,8 @@ switch:
     auto_connect:
       name: Auto-connect
       endpoint: 6
-  # Beep, Disconnect phone audio, Connect and Disconnect are buttons: turn on to press; they
-  # go back off by themselves.
+  # Beep, Disconnect phone audio, Connect, Disconnect and Apply pins are buttons: turn on to press;
+  # they go back off by themselves.
   - platform: template
     id: beep_switch
     name: Beep
@@ -191,6 +213,18 @@ switch:
       - button.press: amp_disconnect
       - delay: 1s
       - switch.turn_off: disconnect_switch
+  # Turns the amp off and restarts the board.
+  - platform: template
+    id: apply_pins_switch
+    name: Apply pins
+    endpoint: 10
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - delay: 500ms  # to answer the coordinator, which otherwise reports an error
+      - button.press: apply_pins
+      - delay: 1s
+      - switch.turn_off: apply_pins_switch
 
 number:
   - platform: wuzhi_amp
@@ -224,6 +258,58 @@ number:
     initial_value: 0
     optimistic: true
     restore_value: true
+  # Position in relay_pins, 0 none.
+  - platform: template
+    id: relay_pin_number
+    name: Relay pin
+    endpoint: 15
+    min_value: 0
+    max_value: ${relay_pins | length - 1}
+    step: 1
+    update_interval: never
+    lambda: 'return id(relay_pin).active_index().value_or(0);'
+    set_action:
+      - select.set_index: {id: relay_pin, index: !lambda 'return x;'}
+      - component.update: relay_pin_number
+  # 0 High, 1 Low.
+  - platform: template
+    id: relay_level_number
+    name: Relay on at
+    endpoint: 16
+    min_value: 0
+    max_value: 1
+    step: 1
+    update_interval: never
+    lambda: 'return id(relay_level).active_index().value_or(0);'
+    set_action:
+      - select.set_index: {id: relay_level, index: !lambda 'return x;'}
+      - component.update: relay_level_number
+  # Position in button_pins, 0 none.
+  - platform: template
+    id: button_pin_number
+    name: Button pin
+    endpoint: 17
+    min_value: 0
+    max_value: ${button_pins | length - 1}
+    step: 1
+    update_interval: never
+    lambda: 'return id(button_pin).active_index().value_or(0);'
+    set_action:
+      - select.set_index: {id: button_pin, index: !lambda 'return x;'}
+      - component.update: button_pin_number
+  # 0 push button to GND, 1 touch module.
+  - platform: template
+    id: button_type_number
+    name: Button type
+    endpoint: 18
+    min_value: 0
+    max_value: 1
+    step: 1
+    update_interval: never
+    lambda: 'return id(button_type).active_index().value_or(0);'
+    set_action:
+      - select.set_index: {id: button_type, index: !lambda 'return x;'}
+      - component.update: button_type_number
 
 # 0 off, 1 on. Numbers, because a binary sensor can't be unknown over Zigbee.
 sensor:
@@ -265,6 +351,7 @@ binary_sensor:
     id: amp_power_button
     internal: true
     pin:
+      id: amp_power_button_pin
       number: ${power_button_pin}
       mode: ${power_button_mode}
       inverted: ${power_button_inverted}
