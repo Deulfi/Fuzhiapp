@@ -221,6 +221,7 @@ switch:
     optimistic: true
     restore_mode: ALWAYS_OFF
     turn_on_action:
+      - delay: 500ms  # to answer the coordinator, which otherwise reports an error
       - button.press: apply_pins
       - delay: 1s
       - switch.turn_off: apply_pins_switch
