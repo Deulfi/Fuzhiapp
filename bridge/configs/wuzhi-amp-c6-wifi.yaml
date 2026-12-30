@@ -12,6 +12,7 @@ substitutions:
 
 packages:
   wifi: !include wifi.yaml
+  radio_reset: !include c6-radio-reset.yaml
 
 esphome:
   project:

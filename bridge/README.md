@@ -12,7 +12,7 @@ You can control the source, gain, mute, equalizer and beep volume, keep the amp 
 | Wi-Fi | ESP32-C6 | Home Assistant, or just your browser | `wuzhi-amp-c6-wifi-factory.bin` |
 | Zigbee | ESP32-C6 | Zigbee2MQTT (ZHA not tested) | `wuzhi-amp-c6-zigbee-factory.bin` |
 
-If you don't know which one to take, take the first. The boards tested are the cheap "Super Mini" ones. The ESP32-C6 over Wi-Fi hasn't been tried with an amp yet. For another ESP32, or to change the firmware, [build it yourself](docs/build.md).
+If you don't know which one to take, take the first. The boards tested are the cheap "Super Mini" ones. For another ESP32, or to change the firmware, [build it yourself](docs/build.md).
 
 ## Install
 

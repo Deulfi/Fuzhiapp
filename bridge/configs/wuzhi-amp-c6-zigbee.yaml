@@ -29,6 +29,7 @@ packages:
   # Other pins without a new build. Its selects and its button aren't visible over Zigbee: the
   # numbers on endpoints 15-18 and the switch on endpoint 10 stand in for them.
   pin_settings: !include pin-settings.yaml
+  radio_reset: !include c6-radio-reset.yaml
 
 esphome:
   name: wuzhi-amp-zigbee

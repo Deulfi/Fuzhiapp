@@ -53,7 +53,7 @@ openssl rand -base64 32
 
 ## 3. Your board
 
-Set `chip` at the top of the config. The bridge has no code for a particular chip, but only the ESP32-C3 has been tested with an amp over Wi-Fi.
+Set `chip` at the top of the config. The bridge has no code for a particular chip, but only the ESP32-C3 and ESP32-C6 have been tested with an amp over Wi-Fi.
 
 | Chip | `chip` | Pins for relay and button | Notes |
 |---|---|---|---|

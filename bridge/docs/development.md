@@ -73,6 +73,7 @@ Paths here are from `bridge/`, except the workflow's.
 | `configs/wuzhi-amp.yaml` | Example config for any chip, using the local component. |
 | `configs/power-relay.yaml` | Amp power relay and button (optional hardware), included by the configs. |
 | `configs/pin-settings.yaml` | Relay and button pins that can be changed while running, for the public firmware. Each config has its own list of pins. |
+| `configs/c6-radio-reset.yaml` | Switches off what Zigbee firmware left running in the ESP32-C6's radio, included by both C6 configs. |
 | `configs/wuzhi-amp-c6-zigbee.yaml` | Config of the ESP32-C6 firmware over Zigbee, also of the public file. |
 | `zigbee2mqtt/wuzhi-amp.mjs` | Zigbee2MQTT converter for that config: real buttons and selects, as on the Wi-Fi bridge. |
 | `tests/test_converter.mjs` | Checks the converter against the Zigbee config. |
@@ -112,7 +113,7 @@ Add it to the table in [build.md](build.md#3-your-board) and to `compile` in the
 
 Publish ready-made files for a chip only after someone has used it with an amp. They also need their own config file under `configs/` with its own `dashboard_import` address: with the C3's address, "Take control" would give the board a C3 config. For Wi-Fi, include `wifi.yaml` and add the file to `build` in the workflow.
 
-`wuzhi-amp-c6-wifi` is built but hasn't been used with an amp yet. Do that before the next release and remove the sentence about it from the [bridge guide](../README.md#choose-a-version), or take it out of `build`: a release publishes everything built there.
+A chip that also has a Zigbee radio needs `c6-radio-reset.yaml` in its config. Flashing over USB doesn't reset that radio: after Zigbee firmware it keeps receiving, and has overwritten the new firmware's code on its first start.
 
 ## Host tests
 
