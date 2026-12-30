@@ -73,6 +73,10 @@ for (const expose of exposes) {
     }
 }
 
+// Several values in one message: Zigbee2MQTT uses each converter only once.
+const settable = exposes.filter((x) => x.access & 2).map((x) => definition.toZigbee.find((y) => y.key.includes(x.name)));
+assert.equal(new Set(settable).size, settable.length);
+
 // Option order as on the board.
 const optionsOf = (label) => exposes.find((x) => x.label === label).values;
 for (const [label, list] of [['Source', 'SOURCE_OPTIONS'], ['EQ', 'EQ_OPTIONS']]) {

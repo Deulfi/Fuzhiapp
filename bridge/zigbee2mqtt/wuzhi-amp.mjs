@@ -63,7 +63,6 @@ const entities = [
     sensor(22, 'genAnalogInput', 'AUX cable', {deviceClass: 'plug', icon: 'mdi:audio-input-rca'}),
     sensor(23, 'genAnalogInput', 'Bluetooth audio', {deviceClass: 'connectivity', icon: 'mdi:bluetooth-audio'}),
 ];
-const byName = (name) => entities.find((x) => x.name === name);
 
 const bridge = {
     isModernExtend: true,
@@ -80,21 +79,18 @@ const bridge = {
             return {[x.name]: x.values ? getFromLookupByValue(raw, x.values) : raw};
         },
     })),
-    toZigbee: [
-        {
-            key: entities.map((x) => x.name),
-            convertSet: async (_, key, value, meta) => {
-                const x = byName(key);
-                const raw = x.values ? getFromLookup(value, x.values) : toNumber(value, key);
-                await meta.device.getEndpoint(x.endpoint).write(x.cluster, {presentValue: raw});
-                if (!x.isButton) return {state: {[key]: x.values ? getFromLookupByValue(raw, x.values) : raw}};
-            },
-            convertGet: async (_, key, meta) => {
-                const x = byName(key);
-                await meta.device.getEndpoint(x.endpoint).read(x.cluster, ['presentValue']);
-            },
+    // One each: Zigbee2MQTT uses a converter only once per message, so a shared one would drop all but the first value.
+    toZigbee: entities.map((x) => ({
+        key: [x.name],
+        convertSet: async (_, key, value, meta) => {
+            const raw = x.values ? getFromLookup(value, x.values) : toNumber(value, key);
+            await meta.device.getEndpoint(x.endpoint).write(x.cluster, {presentValue: raw});
+            if (!x.isButton) return {state: {[key]: x.values ? getFromLookupByValue(raw, x.values) : raw}};
         },
-    ],
+        convertGet: async (_, key, meta) => {
+            await meta.device.getEndpoint(x.endpoint).read(x.cluster, ['presentValue']);
+        },
+    })),
     configure: [
         async (device, coordinator) => {
             for (const x of entities.filter((x) => !x.isButton && !x.isSetting)) {
