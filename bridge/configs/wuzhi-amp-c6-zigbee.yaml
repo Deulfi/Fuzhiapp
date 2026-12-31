@@ -38,7 +38,7 @@ esphome:
   project:
     name: deulfi.wuzhi-amp-c6-zigbee
     # Raise this for every update: Zigbee2MQTT only installs a higher version.
-    version: "0.2.3"
+    version: "0.2.4"
   # A list, like every on_boot next to it: ESPHome adds up lists, but replaces anything else.
   on_boot:
     # The pin settings as stored, before Zigbee reads the numbers (priority 300).

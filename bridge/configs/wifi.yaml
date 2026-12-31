@@ -28,7 +28,7 @@ esphome:
   # Each board gets its own name (wuzhi-amp-a1b2c3), so several can coexist.
   name_add_mac_suffix: true
   project:
-    version: "0.2.3"
+    version: "0.2.4"
   on_boot:
     # After the web server has started (priority 249), before Wi-Fi connects.
     - priority: 200

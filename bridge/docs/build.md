@@ -140,9 +140,7 @@ In Home Assistant, go to Settings, Devices and services, click Configure on the 
 - **Device Builder:** Install, then Wirelessly. "Clean build files" fetches the newest component at once.
 - **Command line:** `git pull`, then `esphome run wuzhi-amp.yaml` and pick the network address.
 
-To stay on a release, set its tag as `ref`. Releases up to `esphome-v0.2.3` have the component in another folder: use `path: components` with them.
-
-Older configs with `ref: esphome-bridge` still build, but get no new versions. Change them to the block in step 1.
+To stay on a release, set its tag as `ref`.
 
 ## Bridge options
 
@@ -175,5 +173,3 @@ web_server:
 ```
 
 If you use the bridge without Home Assistant, also add `reboot_timeout: 0s` under `api:`. Otherwise the board restarts every 15 minutes.
-
-In configs from before version 0.2.1, move `beep:` from `switch:` to `button:` and replace `power_switch` with `amp_power`; `power_switch` still works, but cuts the power without standby.

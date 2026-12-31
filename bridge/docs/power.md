@@ -1,6 +1,6 @@
 # Switching the amp's power
 
-Optional hardware: a relay or MOSFET that switches the amp's supply, and a push button or touch module to toggle it. The ready-made firmware supports both. In Home Assistant, enable Amp power, Amp power button and "Amp power after restart" on the device page; over Wi-Fi they are disabled at first. The button works either way.
+Optional hardware: a relay or MOSFET that switches the amp's supply, and a push button or touch module to toggle it. The ready-made firmware supports both. In Home Assistant, enable Amp power, Amp power button and "Amp power after restart" on the device page; over Wi-Fi they are disabled at first. On the control page, press "Show All" to see them. The button works either way.
 
 ## Wiring
 
@@ -16,13 +16,13 @@ Optional hardware: a relay or MOSFET that switches the amp's supply, and a push 
 
 ### Other pins or parts
 
-In the ready-made firmware you can change this in Home Assistant after enabling the entities, on the control page, or in Zigbee2MQTT. ZHA shows [numbers instead of names](zigbee.md#entities).
+In the ready-made firmware you can change this in Home Assistant after enabling the entities, on the control page after pressing "Show All", or in Zigbee2MQTT. ZHA shows [numbers instead of names](zigbee.md#entities).
 
 1. Set what differs: **Relay pin**, **Relay on at** (High or Low), **Button pin**, **Button type**. Pick None for a pin you don't use.
 2. Press **Apply pins**. The amp turns off and the board restarts.
 3. Turn Amp power on again. With None as the relay pin, that isn't needed.
 
-The lists only have pins that are safe on the board's chip. The settings survive updates. If you go back to version 0.2.3 or older, the relay and button are on the pins in the table again, so check the wiring first.
+The lists only have pins that are safe on the board's chip. The settings survive updates.
 
 ### MOSFET instead of a relay
 

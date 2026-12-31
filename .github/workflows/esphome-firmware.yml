@@ -125,4 +125,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "ESP32 bridge $GITHUB_REF_NAME" \
-            --notes "Firmware for an ESP32-C3 Super Mini (c3-wifi, replaces lean and web) and an ESP32-C6 Super Mini (c6-wifi or c6-zigbee). factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. c6-zigbee.ota: update through Zigbee2MQTT."
+            --notes "Firmware for an ESP32-C3 Super Mini (c3-wifi) and an ESP32-C6 Super Mini (c6-wifi or c6-zigbee). factory.bin: first flash over USB (web.esphome.io). ota.bin: update over Wi-Fi. c6-zigbee.ota: update through Zigbee2MQTT. How to install and update: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/bridge/README.md"

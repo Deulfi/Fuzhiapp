@@ -40,9 +40,7 @@ If something doesn't work, see [troubleshooting](docs/troubleshooting.md).
 
 ## Update
 
-`wuzhi-amp-c3-wifi` replaces `wuzhi-amp-lean` and `wuzhi-amp-web`. The board keeps its network, amp and entities. A board with `lean` has no page to upload to, so update it over USB.
-
-An update or restart of the board leaves the amp playing as it was. Update from version 0.1.0 with the amp turned off, because that version cuts its power for a moment.
+An update or restart of the board leaves the amp playing as it was.
 
 - **Wi-Fi:** open the control page, scroll to "OTA Update" and upload the `ota.bin` file for your board from the new release: `wuzhi-amp-c3-wifi-ota.bin` or `wuzhi-amp-c6-wifi-ota.bin`.
 - **Zigbee:** through Zigbee2MQTT, see [Update over Zigbee](docs/zigbee.md#update-over-zigbee).

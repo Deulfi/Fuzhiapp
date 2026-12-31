@@ -34,11 +34,11 @@ https://github.com/Deulfi/Fuzhiapp/releases/latest/download/zigbee-updates.json
 
 At the end the board restarts and connects to the amp again after about 10 seconds. Home Assistant can take a minute to show that. If the new version doesn't start, the board goes back to the old one; only then can the amp lose power for a moment.
 
-Boards with a version before 0.2.2 need USB once more.
+If the update stops, the board keeps the old version and connects to the amp again. Start the update again after a minute, or flash over USB.
 
 ### If the converter has changed
 
-Replace `wuzhi-amp.mjs` too and restart Zigbee2MQTT. On the device's page, press Interview, wait until it is done, then press Reconfigure. Otherwise new entities are missing or stay unknown. Do this after an update from version 0.2.3 or older, which adds the [pin settings](power.md#other-pins-or-parts); your pins stay as they were. If Reconfigure fails with `TABLE_FULL`, pair the board again.
+Replace `wuzhi-amp.mjs` too and restart Zigbee2MQTT. On the device's page, press Interview, wait until it is done, then press Reconfigure. Otherwise new entities are missing or stay unknown. If Reconfigure fails with `TABLE_FULL`, pair the board again.
 
 ## Entities
 
